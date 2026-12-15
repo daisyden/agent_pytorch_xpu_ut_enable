@@ -3927,7 +3927,7 @@ class TestPointwiseLossRegistration(TestCase):
                 )
 
 
-instantiate_device_type_tests(DTensorBoolReductionTest, globals())
+instantiate_device_type_tests(DTensorBoolReductionTest, globals(), allow_xpu=True)
 instantiate_device_type_tests(DTensorBoolReduction2DMeshTest, globals())
 instantiate_device_type_tests(DTensorLogsumexpTest, globals())
 instantiate_parametrized_tests(DistMathOpsTest)
