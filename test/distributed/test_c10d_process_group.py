@@ -206,6 +206,7 @@ class AbstractProcessGroupTest(C10dBackendTestContinuous):
         if self.device_type == "cpu":
             self.skipTest(f"{self.backend_name} does not use an accelerator")
         if "aliased_all_gather_future" in self.gap_issues:
+            # xccl: https://github.com/intel/torch-xpu-ops/issues/XXXX_XCCL_AGALIAS
             skip_unsupported(self, "aliased_all_gather_future")
         device_module = torch.get_device_module(self.device_type)
         # Large enough that a read racing the copy-back sees stale rows.
@@ -229,6 +230,7 @@ class AbstractProcessGroupTest(C10dBackendTestContinuous):
 
     def test_work_result_future(self):
         if not self.supports_work_result:
+            # xccl: https://github.com/intel/torch-xpu-ops/issues/XXXX_XCCL_FUTRES
             skip_unsupported(self, "work results")
         work = dist.all_reduce(torch.ones(4, device=self.device), async_op=True)
 
