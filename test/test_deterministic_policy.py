@@ -18,6 +18,7 @@ from torch.testing._internal.common_utils import (
     run_tests,
     runWithoutCompiledAutograd,
     TEST_CUDA,
+    TEST_XPU,
     TestCase,
 )
 
@@ -430,6 +431,14 @@ class TestDeterministicPolicyCUDA(_PolicyTestCase):
 
     def test_backward_uses_stricter_of_forward_and_call_site(self):
         self._check_backward_policy("cuda", on_main_thread=False)
+
+
+@unittest.skipIf(not TEST_XPU, "requires XPU")
+class TestDeterministicPolicyXPU(_PolicyTestCase):
+    hw_classification = HardwareClassification.XPU
+
+    def test_backward_uses_stricter_of_forward_and_call_site(self):
+        self._check_backward_policy("xpu", on_main_thread=False)
 
 
 if __name__ == "__main__":
