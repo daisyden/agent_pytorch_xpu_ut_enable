@@ -14,6 +14,7 @@ from torch.testing._internal.common_device_type import (
     dtypesIfCPU,
     dtypesIfCUDA,
     dtypesIfXPU,
+    expectedFailureXPU,
     instantiate_device_type_tests,
     largeTensorTest,
     onlyAccelerator,
@@ -177,6 +178,77 @@ class SortTestHelpers:
 
 class TestSortAndSelectDevice(SortTestHelpers, TestCase):
     hw_classification = HardwareClassification.ACCELERATOR
+
+    @expectedFailureXPU  # https://github.com/intel/torch-xpu-ops/issues/XXXX_TOPKTIEORD
+    @dtypes(torch.float32, torch.bfloat16, torch.float16)
+    def test_topk_many_slices_up_to_512(self, device, dtype):
+        # More than 4000 slices of 400 to 512 elements take the multi-block radix select, and
+        # on gfx1250 the warp sort, which selects and orders as the radix select does: radix-key
+        # order (+0.0 above -0.0, NaN above everything), unsorted output in gather order.
+        # Values include ties, -0.0 next to +0.0, NaN and denormals.
+        def check(actual, expected, msg):
+            self.assertEqual(actual, expected, atol=0, rtol=0, equal_nan=True, msg=msg)
+
+        def radix_key(x):
+            bits = 32 if x.dtype == torch.float32 else 16
+            mask = (1 << bits) - 1
+            int_dtype = torch.int32 if bits == 32 else torch.int16
+            b = x.view(int_dtype).to(torch.int64) & mask
+            sign = b >> (bits - 1)
+            key = torch.where(sign == 1, b ^ mask, b ^ (1 << (bits - 1)))
+            return torch.where(torch.isnan(x), mask, key), mask
+
+        shapes = [(4097, 400), (4001, 511), (4097, 512)]
+        kinds = ("randn", "ties", "zeros_nan", "signed_zeros", "denormals")
+        for (rows, cols), kind in product(shapes, kinds):
+            if kind == "randn":
+                x = torch.randn(rows, cols, device=device, dtype=dtype)
+            elif kind == "denormals":
+                tiny = torch.finfo(dtype).tiny / 4
+                ints = torch.randint(-3, 4, (rows, cols)).double()
+                x = (ints * tiny).to(dtype).to(device)
+            elif kind == "signed_zeros":
+                # -1.0, -0.0 and +0.0, so that the k-th value of the largest is a zero.
+                x = torch.randint(-1, 1, (rows, cols), device=device).to(dtype)
+                flip = (x == 0) & (torch.rand(rows, cols, device=device) < 0.5)
+                x = torch.where(flip, -x, x)
+            else:
+                x = torch.randint(-2, 3, (rows, cols), device=device).to(dtype)
+                if kind == "zeros_nan":
+                    x = torch.where(torch.rand(rows, cols, device=device) < 0.5, -x, x)
+                    x[torch.rand(rows, cols, device=device) < 0.05] = nan
+            for largest in (True, False):
+                if kind == "signed_zeros" and not largest:
+                    # +1.0, -0.0 and +0.0: the k-th value of the smallest is a zero.
+                    x = -x
+                x_cpu = x.cpu()
+                key, mask = radix_key(x_cpu)
+                if not largest:
+                    key = mask - key
+                pos = torch.arange(cols)
+                sort_key = key * (cols + 1) + (cols - pos)
+                ranked_all = torch.argsort(sort_key, dim=1, descending=True)
+                for k in (1, 2, 16, 17, 50, 400):
+                    ranked = ranked_all[:, :k]
+                    sel_key = key.gather(1, ranked)
+                    tie = sel_key == sel_key[:, -1:]
+                    tie_key = tie.to(torch.int64) * (cols + 1) + ranked
+                    expected_idx = ranked.gather(1, torch.argsort(tie_key, dim=1))
+                    for sorted_, transposed in product((False, True), (False, True)):
+                        msg = f"{rows=} {cols=} {kind=} {k=} {largest=} {sorted_=} {transposed=}"
+                        kw = dict(largest=largest, sorted=sorted_)
+                        if transposed:
+                            values, idx = torch.topk(x.t().contiguous(), k, dim=0, **kw)
+                            values, idx = values.t(), idx.t()
+                        else:
+                            values, idx = torch.topk(x, k, **kw)
+                        check(values, x.gather(1, idx), msg)
+                        if sorted_:
+                            actual = idx.cpu().sort().values
+                            expected = expected_idx.sort().values
+                            self.assertEqual(actual, expected, msg=msg)
+                        else:
+                            self.assertEqual(idx.cpu(), expected_idx, msg=msg)
 
     def test_sort_complex_unsupported(self, device):
         x = torch.tensor([1.0 + 1j, 2.0 + 0j], device=device)
@@ -1521,76 +1593,6 @@ class TestSortAndSelectCUDA(SortTestHelpers, TestCase):
                 top2, idx2 = t.contiguous().topk(k)
                 self.assertEqual(top1, top2)
                 self.assertEqual(idx1, idx2)
-
-    @dtypes(torch.float32, torch.bfloat16, torch.float16)
-    def test_topk_many_slices_up_to_512(self, device, dtype):
-        # More than 4000 slices of 400 to 512 elements take the multi-block radix select, and
-        # on gfx1250 the warp sort, which selects and orders as the radix select does: radix-key
-        # order (+0.0 above -0.0, NaN above everything), unsorted output in gather order.
-        # Values include ties, -0.0 next to +0.0, NaN and denormals.
-        def check(actual, expected, msg):
-            self.assertEqual(actual, expected, atol=0, rtol=0, equal_nan=True, msg=msg)
-
-        def radix_key(x):
-            bits = 32 if x.dtype == torch.float32 else 16
-            mask = (1 << bits) - 1
-            int_dtype = torch.int32 if bits == 32 else torch.int16
-            b = x.view(int_dtype).to(torch.int64) & mask
-            sign = b >> (bits - 1)
-            key = torch.where(sign == 1, b ^ mask, b ^ (1 << (bits - 1)))
-            return torch.where(torch.isnan(x), mask, key), mask
-
-        shapes = [(4097, 400), (4001, 511), (4097, 512)]
-        kinds = ("randn", "ties", "zeros_nan", "signed_zeros", "denormals")
-        for (rows, cols), kind in product(shapes, kinds):
-            if kind == "randn":
-                x = torch.randn(rows, cols, device=device, dtype=dtype)
-            elif kind == "denormals":
-                tiny = torch.finfo(dtype).tiny / 4
-                ints = torch.randint(-3, 4, (rows, cols)).double()
-                x = (ints * tiny).to(dtype).to(device)
-            elif kind == "signed_zeros":
-                # -1.0, -0.0 and +0.0, so that the k-th value of the largest is a zero.
-                x = torch.randint(-1, 1, (rows, cols), device=device).to(dtype)
-                flip = (x == 0) & (torch.rand(rows, cols, device=device) < 0.5)
-                x = torch.where(flip, -x, x)
-            else:
-                x = torch.randint(-2, 3, (rows, cols), device=device).to(dtype)
-                if kind == "zeros_nan":
-                    x = torch.where(torch.rand(rows, cols, device=device) < 0.5, -x, x)
-                    x[torch.rand(rows, cols, device=device) < 0.05] = nan
-            for largest in (True, False):
-                if kind == "signed_zeros" and not largest:
-                    # +1.0, -0.0 and +0.0: the k-th value of the smallest is a zero.
-                    x = -x
-                x_cpu = x.cpu()
-                key, mask = radix_key(x_cpu)
-                if not largest:
-                    key = mask - key
-                pos = torch.arange(cols)
-                sort_key = key * (cols + 1) + (cols - pos)
-                ranked_all = torch.argsort(sort_key, dim=1, descending=True)
-                for k in (1, 2, 16, 17, 50, 400):
-                    ranked = ranked_all[:, :k]
-                    sel_key = key.gather(1, ranked)
-                    tie = sel_key == sel_key[:, -1:]
-                    tie_key = tie.to(torch.int64) * (cols + 1) + ranked
-                    expected_idx = ranked.gather(1, torch.argsort(tie_key, dim=1))
-                    for sorted_, transposed in product((False, True), (False, True)):
-                        msg = f"{rows=} {cols=} {kind=} {k=} {largest=} {sorted_=} {transposed=}"
-                        kw = dict(largest=largest, sorted=sorted_)
-                        if transposed:
-                            values, idx = torch.topk(x.t().contiguous(), k, dim=0, **kw)
-                            values, idx = values.t(), idx.t()
-                        else:
-                            values, idx = torch.topk(x, k, **kw)
-                        check(values, x.gather(1, idx), msg)
-                        if sorted_:
-                            actual = idx.cpu().sort().values
-                            expected = expected_idx.sort().values
-                            self.assertEqual(actual, expected, msg=msg)
-                        else:
-                            self.assertEqual(idx.cpu(), expected_idx, msg=msg)
 
     @dtypes(torch.float32, torch.bfloat16, torch.float16)
     def test_topk_short_slices(self, device, dtype):
