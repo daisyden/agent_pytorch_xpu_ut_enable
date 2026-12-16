@@ -3060,7 +3060,7 @@ class TestAOTIUserStreams(InductorTestCase):
             result = loaded(*inputs)
         return result, code
 
-    @skipIfXpu(msg="intel/torch-xpu-ops/issues/5177")
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/5177")
     def test_record_wait_event_basic(self):
         class Model(torch.nn.Module):
             def forward(self, x):
@@ -3085,7 +3085,7 @@ class TestAOTIUserStreams(InductorTestCase):
             self.assertIn(self._runtime_name("cudaStreamWaitEvent"), code)
             self.assertIn("AOTIPerThreadStreamCache", code)
 
-    @skipIfXpu(msg="intel/torch-xpu-ops/issues/5177")
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/5177")
     def test_two_stream_dependency(self):
         class Model(torch.nn.Module):
             def forward(self, x):
@@ -3117,7 +3117,7 @@ class TestAOTIUserStreams(InductorTestCase):
             )
             self.assertIn("_aoti_aux_stream_cache.get(2", code)
 
-    @skipIfXpu(msg="intel/torch-xpu-ops/issues/5177")
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/5177")
     def test_stream_synchronize_raises(self):
         class Model(torch.nn.Module):
             def forward(self, x):
