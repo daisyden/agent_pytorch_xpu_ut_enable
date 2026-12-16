@@ -63,10 +63,16 @@ from torch.testing._internal.common_utils import (
     skipIfCppFakeTensor,
     skipIfCrossRef,
     skipIfTorchDynamo,
+    skipIfXpu,
     TEST_WITH_CROSSREF,
     TestCase,
 )
-from torch.testing._internal.inductor_utils import HAS_TRITON, IS_BIG_GPU
+from torch.testing._internal.inductor_utils import (
+    GPU_TYPE,
+    HAS_GPU_AND_TRITON,
+    HAS_TRITON,
+    IS_BIG_GPU,
+)
 from torch.utils._triton import has_triton_package
 
 
@@ -6860,10 +6866,12 @@ tmp, module, artifact, cache, state = sys.argv[1:6]
 sys.path.insert(0, tmp)
 mod = __import__(module)
 saved = torch.load(state)
-model = mod.Model().cuda()
+device = torch.accelerator.current_accelerator().type
+model = mod.Model().to(device)
 model.load_state_dict(saved["state_dict"])
 captured = 0
-capture_begin = torch.cuda.CUDAGraph.capture_begin
+graph_cls = torch.cuda.CUDAGraph if device == "cuda" else torch.xpu.XPUGraph
+capture_begin = graph_cls.capture_begin
 
 
 def counting_capture_begin(self, *args, **kwargs):
@@ -6877,7 +6885,7 @@ def cudagraph_config():
     return triton.cudagraphs, triton.cudagraph_trees
 
 
-torch.cuda.CUDAGraph.capture_begin = counting_capture_begin
+graph_cls.capture_begin = counting_capture_begin
 for key, value in saved["config"].items():
     setattr(torch._inductor.config, key, value)
 ambient = cudagraph_config()
@@ -6914,7 +6922,7 @@ print(json.dumps(served))
 
 
 @skipIfTorchDynamo("precompile captures cannot run under dynamo wrapping")
-@unittest.skipUnless(TEST_CUDA and HAS_TRITON, "needs CUDA + Triton for CUDA graphs")
+@unittest.skipUnless(HAS_GPU_AND_TRITON, "needs a GPU + Triton for GPU graphs")
 @instantiate_parametrized_tests
 class TestPrecompileCudagraphs(TestCase):
     """A DynamoTracer artifact serves each graph's CUDA graphs as it compiled."""
@@ -6930,8 +6938,8 @@ class TestPrecompileCudagraphs(TestCase):
         self.enterContext(mock.patch.object(sys, "path", [self.dir, *sys.path]))
         self.mod = importlib.import_module(self.module_name)
         self.addCleanup(sys.modules.pop, self.module_name, None)
-        self.model = self.mod.Model().cuda()
-        self.x = torch.randn(4, 8, device="cuda")
+        self.model = self.mod.Model().to(GPU_TYPE)
+        self.x = torch.randn(4, 8, device=GPU_TYPE)
         from torch._inductor.utils import fresh_cache
 
         # Some CUDA graph decisions (force_disable_cudagraph_TESTING_ONLY) are made
@@ -7186,7 +7194,7 @@ class TestPrecompileCudagraphs(TestCase):
         self.assertEqual(meta["INDUCTOR_OPTIONS"], settings)
         # A shape no captured variant covers, so every graph serving it is
         # compiled in the loading process, whose own flag says the opposite.
-        miss = torch.randn(6, 8, device="cuda")
+        miss = torch.randn(6, 8, device=GPU_TYPE)
         with torch.no_grad():
             calls = [((miss,), fn(self.model, miss))]
         env = {"TORCHINDUCTOR_CUDAGRAPHS": "0" if cudagraphs else "1"}
@@ -8558,9 +8566,10 @@ torch._inductor.config.use_static_cuda_launcher = True
 
 
 def inputs(seed, requires_grad=False):
-    g = torch.Generator(device="cuda").manual_seed(seed)
-    x = torch.randn(64, 128, device="cuda", generator=g, requires_grad=requires_grad)
-    w = torch.randn(128, 32, device="cuda", generator=g, requires_grad=requires_grad)
+    device = torch.accelerator.current_accelerator().type
+    g = torch.Generator(device=device).manual_seed(seed)
+    x = torch.randn(64, 128, device=device, generator=g, requires_grad=requires_grad)
+    w = torch.randn(128, 32, device=device, generator=g, requires_grad=requires_grad)
     return x, w
 
 
@@ -10603,7 +10612,8 @@ class TestPrecompileRuntimeCache(TestCase):
         torch.testing.assert_close(out, gemm(a, b))
 
     @skipIfCrossRef
-    @unittest.skipUnless(TEST_CUDA and HAS_TRITON, "requires Triton")
+    @unittest.skipUnless(HAS_GPU_AND_TRITON, "requires Triton")
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_PCMKREPLAY")
     @parametrize("tracer", ["dynamo", "make_fx"])
     def test_strict_replay_with_multi_kernel(self, tracer):
         outs = self._capture_and_replay(
