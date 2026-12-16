@@ -18,6 +18,7 @@ from torch.testing._internal.common_device_type import (
     instantiate_device_type_tests,
     largeTensorTest,
     onlyAccelerator,
+    onlyOn,
     dtypes,
     dtypesIfCUDA,
     dtypesIfXPU,
@@ -211,6 +212,19 @@ class TestScatterGather(TestCase):
             scatter_add(x, index, src, eager_out)
             compiled(x, index, src, compiled_out)
             self.assertEqual(eager_out, compiled_out)
+
+def _multi_processor_count(device):
+    props = torch.get_device_module(device).get_device_properties(device)
+    # XPU has no multi_processor_count; Xe-cores are its SM counterpart.
+    return getattr(props, "multi_processor_count", None) or props.gpu_subslice_count
+
+
+def _row_sized_gather_rows(device, row_bytes):
+    # A row count above both gfx1250 row-sized gather launch thresholds: 4 rows
+    # and 6144 16-byte vectors per multiprocessor.
+    cus = _multi_processor_count(device)
+    return max(4 * cus, 6144 * 16 * cus // row_bytes) + 7
+
 
 class TestScatterGatherDevice(TestCase):
     hw_classification = HardwareClassification.ACCELERATOR
@@ -935,17 +949,7 @@ class TestScatterGatherDevice(TestCase):
                 res = inp.clone().scatter_add_(d, idx, src)
             self.assertEqual(res, ref)
 
-
-def _row_sized_gather_rows(device, row_bytes):
-    # A row count above both gfx1250 row-sized gather launch thresholds: 4 rows
-    # and 6144 16-byte vectors per multiprocessor.
-    cus = torch.cuda.get_device_properties(device).multi_processor_count
-    return max(4 * cus, 6144 * 16 * cus // row_bytes) + 7
-
-
-class TestScatterGatherCUDA(TestCase):
-    hw_classification = HardwareClassification.CUDA
-
+    @onlyOn(["cuda", "xpu"])
     @dtypes(torch.bfloat16, torch.float32)
     @parametrize("row_elems", [1536, 3072, 8192, 16400])
     def test_gather_many_wide_rows(self, device, dtype, row_elems):
@@ -962,6 +966,7 @@ class TestScatterGatherCUDA(TestCase):
         ref3 = torch.gather(src3.cpu(), 0, idx3.cpu().expand(rows, 2, row_elems))
         self.assertEqual(torch.gather(src3, 0, idx3.expand(rows, 2, row_elems)), ref3, atol=0, rtol=0)
 
+    @onlyOn(["cuda", "xpu"])
     @dtypes(torch.bfloat16, torch.float32)
     @parametrize("row_elems", [128, 1536, 8192])
     @parametrize("index_step", [2, 3])
@@ -978,6 +983,7 @@ class TestScatterGatherCUDA(TestCase):
             idx = idx_full[::index_step, None].expand(rows, row_elems)
             self.assertEqual(torch.gather(src, 0, idx), ref, atol=0, rtol=0)
 
+    @onlyOn(["cuda", "xpu"])
     @dtypes(torch.bool, torch.bfloat16, torch.float32)
     def test_gather_copies_bits(self, device, dtype):
         # Every gather path copies elements bit for bit: NaN payloads, signed
@@ -1005,12 +1011,13 @@ class TestScatterGatherCUDA(TestCase):
         check(make(24, 2400), 1, torch.randint(2400, (24, 1200), device=device))
         check(make(64, 300, 40), 1, torch.randint(300, (64, 100, 1), device=device), (64, 100, 40))
 
+    @onlyOn(["cuda", "xpu"])
     def test_gather_row_sized_launch_edges(self, device):
         # Row counts one below, at and one above the gfx1250 row-sized launch
         # thresholds (4 rows and 6144 16-byte vectors per multiprocessor), and
         # sources offset by 1, 4 and 8 elements, with a contiguous and a strided
         # index.
-        cus = torch.cuda.get_device_properties(device).multi_processor_count
+        cus = _multi_processor_count(device)
         for row_elems, rows in ((16384, 4 * cus), (8192, 6144 * cus // 1024)):
             src = make_tensor((1200, row_elems), device=device, dtype=torch.bfloat16)
             for r in (rows - 1, rows, rows + 1):
@@ -1710,7 +1717,6 @@ instantiate_parametrized_tests(TestScatterAddOverrideCorrectness)
 
 instantiate_parametrized_tests(TestScatterGather)
 instantiate_device_type_tests(TestScatterGatherDevice, globals(), allow_xpu=True)
-instantiate_device_type_tests(TestScatterGatherCUDA, globals(), only_for="cuda")
 
 if __name__ == '__main__':
     run_tests()
