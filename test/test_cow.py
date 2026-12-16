@@ -7,9 +7,12 @@ import torch
 from torch.cuda._utils import _check_cuda_bindings, _cuda_bindings_runtime
 from torch.testing._internal.common_device_type import (
     deviceCountAtLeast,
+    expectedFailureXPU,
     instantiate_device_type_tests,
+    skipXPUIf,
 )
 from torch.testing._internal.common_utils import (
+    decorateIf,
     HardwareClassification,
     parametrize,
     requires_cuda_python_bindings,
@@ -17,6 +20,7 @@ from torch.testing._internal.common_utils import (
     skipIfRocm,
     TEST_CUDA,
     TEST_CUDA_GRAPH,
+    TEST_XPU,
     TestCase,
 )
 from torch.utils._triton import has_triton
@@ -29,19 +33,19 @@ TEST_CUDAMALLOCASYNC = TEST_CUDA and (
 
 @contextlib.contextmanager
 def _streams(device, count=2):
-    current = torch.cuda.current_stream(device)
-    streams = [torch.cuda.Stream(device=device) for _ in range(count)]
-    with torch.cuda.stream(streams[0]):
+    mod = torch.get_device_module(device)
+    current = torch.accelerator.current_stream(device)
+    streams = [mod.Stream(device=device) for _ in range(count)]
+    with mod.stream(streams[0]):
         yield streams
     current.wait_stream(streams[0])
 
 
 @contextlib.contextmanager
 def _capture(stream=None, enabled=True):
-    graph = torch.cuda.CUDAGraph()
-    with (
-        torch.cuda.graph(graph, stream=stream) if enabled else contextlib.nullcontext()
-    ):
+    mod = torch.get_device_module()
+    graph = torch.accelerator.Graph()
+    with mod.graph(graph, stream=stream) if enabled else contextlib.nullcontext():
         yield graph
 
 
@@ -75,15 +79,15 @@ def _capture_ancestors(stream):
     return ancestors
 
 
-@unittest.skipUnless(TEST_CUDA_GRAPH, "requires CUDA graph support")
+@unittest.skipUnless(TEST_CUDA_GRAPH or TEST_XPU, "requires accelerator graph support")
 @unittest.skipIf(TEST_CUDAMALLOCASYNC, "requires native allocator stream metadata")
 class TestCOW(TestCase):
-    hw_classification = HardwareClassification.CUDA
+    hw_classification = HardwareClassification.ACCELERATOR
 
     @deviceCountAtLeast(2)
     def test_non_current_device(self, devices):
-        with torch.cuda.device(devices[0]):
-            current = torch.cuda.current_device()
+        with torch.accelerator.device_index(torch.device(devices[0]).index):
+            current = torch.accelerator.current_device_index()
             x = torch.ones(8, device=devices[1])
             y = x._lazy_clone()
             ptr = y.const_data_ptr()
@@ -91,11 +95,12 @@ class TestCOW(TestCase):
             torch._C._cow_record_done(x)
             y.add_(2)
             self.assertEqual(y.const_data_ptr(), ptr)
-            self.assertEqual(torch.cuda.current_device(), current)
+            self.assertEqual(torch.accelerator.current_device_index(), current)
             self.assertEqual(x, torch.full_like(x, 2))
             self.assertEqual(y, torch.full_like(y, 3))
 
     @skipIfRocm
+    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/XXXX_COWCUDABIND")
     @requires_cuda_python_bindings
     def test_materialization_rejects_foreign_capture_before_copy(self, device):
         with _streams(device) as (a, b):
@@ -105,7 +110,7 @@ class TestCOW(TestCase):
             with _capture(a) as graph:
                 out = torch.ones(8, device=device)
                 before = _capture_ancestors(a)
-                with torch.cuda.stream(b):
+                with torch.get_device_module(device).stream(b):
                     with self.assertRaisesRegex(RuntimeError, "capture boundaries"):
                         y.data_ptr()
                 self.assertEqual(_capture_ancestors(a), before)
@@ -139,8 +144,8 @@ class TestCOW(TestCase):
                 x = inp + 0
                 y = x._lazy_clone()
                 b.wait_stream(a)
-                with torch.cuda.stream(b):
-                    torch.cuda._sleep(10_000_000)
+                with torch.get_device_module(device).stream(b):
+                    torch.get_device_module(device)._sleep(10_000_000)
                     if pointer:
                         y.data_ptr()
                     else:
@@ -156,6 +161,7 @@ class TestCOW(TestCase):
                 self.assertEqual(out, (inp + (0 if pointer else 1)) * 2)
 
     @skipIfRocm
+    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/XXXX_COWCUDABIND")
     @requires_cuda_python_bindings
     def test_materialization_does_not_wait_for_operation_stream(self, device):
         with _streams(device, 2) as (a, b):
@@ -163,7 +169,7 @@ class TestCOW(TestCase):
                 x = torch.ones(1024, device=device)
                 y = x._lazy_clone()
                 b.wait_stream(a)
-                with torch.cuda.stream(b):
+                with torch.get_device_module(device).stream(b):
                     before = _capture_ancestors(b)
                     late = x + 2
                     late_nodes = _capture_ancestors(b) - before
@@ -207,12 +213,12 @@ class TestCOW(TestCase):
                 ptr = x.const_data_ptr()
                 b.wait_stream(a)
                 c.wait_stream(a)
-                with torch.cuda.stream(b):
-                    torch.cuda._sleep(10_000_000)
+                with torch.get_device_module(device).stream(b):
+                    torch.get_device_module(device)._sleep(10_000_000)
                     out = x._lazy_clone() if lazy_read else x * 2
                 a.wait_stream(b)
                 del x
-                with torch.cuda.stream(c):
+                with torch.get_device_module(device).stream(c):
                     y.add_(1)
                 a.wait_stream(c)
             self.assertEqual(y.const_data_ptr(), ptr)
@@ -233,19 +239,19 @@ class TestCOW(TestCase):
                 if not read_before_clone:
                     y = x._lazy_clone()
                 b.wait_stream(a)
-                with torch.cuda.stream(b):
-                    torch.cuda._sleep(10_000_000)
+                with torch.get_device_module(device).stream(b):
+                    torch.get_device_module(device)._sleep(10_000_000)
                     out = x * 2
                 if read_before_clone:
                     y = x._lazy_clone()
                 ptr = y.const_data_ptr()
                 x.data_ptr()
                 if complete:
-                    with torch.cuda.stream(b):
+                    with torch.get_device_module(device).stream(b):
                         b.wait_stream(a)
                         torch._C._cow_record_done(x)
                 c.wait_stream(a)
-                with torch.cuda.stream(c):
+                with torch.get_device_module(device).stream(c):
                     y.add_(1)
                 self.assertEqual(y.const_data_ptr() == ptr, complete)
                 a.wait_stream(b)
@@ -255,6 +261,7 @@ class TestCOW(TestCase):
                 self.assertEqual(x, inp)
                 self.assertEqual(y, inp + 1)
 
+    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/6669")
     @parametrize("captured", [False, True])
     @parametrize("reuse_on_a", [False, True])
     def test_materialized_allocation_reuse(self, device, captured, reuse_on_a):
@@ -263,13 +270,13 @@ class TestCOW(TestCase):
                 x = torch.ones(1024, device=device)
                 y = x._lazy_clone()
                 b.wait_stream(a)
-                with torch.cuda.stream(b):
-                    torch.cuda._sleep(10_000_000)
+                with torch.get_device_module(device).stream(b):
+                    torch.get_device_module(device)._sleep(10_000_000)
                     ptr = y.data_ptr()
-                torch.cuda._sleep(10_000_000)
+                torch.get_device_module(device)._sleep(10_000_000)
                 out = y * 2
                 del y
-                with torch.cuda.stream(a if reuse_on_a else b):
+                with torch.get_device_module(device).stream(a if reuse_on_a else b):
                     replacement = torch.empty_like(x)
                     self.assertEqual(replacement.data_ptr() == ptr, reuse_on_a)
                     replacement.fill_(99)
@@ -280,9 +287,13 @@ class TestCOW(TestCase):
             self.assertEqual(replacement, torch.full_like(replacement, 99))
             self.assertEqual(x, torch.ones_like(x))
 
+    @decorateIf(
+        skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/6669"),
+        lambda p: not p["complete"],
+    )
     @parametrize("complete", [False, True])
     def test_retired_allocation_is_bounded_and_released(self, device, complete):
-        initial = torch.cuda.memory_allocated(device)
+        initial = torch.accelerator.memory_allocated(device)
         x = torch.ones(16 * 1024, device=device)
         nbytes = x.nbytes
         for _ in range(4):
@@ -292,14 +303,14 @@ class TestCOW(TestCase):
                 torch._C._cow_record_done(x)
             del y
             self.assertEqual(
-                torch.cuda.memory_allocated(device),
+                torch.accelerator.memory_allocated(device),
                 initial + (1 if complete else 2) * nbytes,
             )
         weak_storage = x.untyped_storage()._weak_ref()
         try:
             del x
             self.assertTrue(torch.UntypedStorage._expired(weak_storage))
-            self.assertEqual(torch.cuda.memory_allocated(device), initial)
+            self.assertEqual(torch.accelerator.memory_allocated(device), initial)
         finally:
             torch.UntypedStorage._free_weak_ref(weak_storage)
 
@@ -314,15 +325,15 @@ class TestCOW(TestCase):
                 ptr = y.const_data_ptr()
                 b.wait_stream(a)
                 c.wait_stream(a)
-                with torch.cuda.stream(b):
-                    torch.cuda._sleep(10_000_000)
+                with torch.get_device_module(device).stream(b):
+                    torch.get_device_module(device)._sleep(10_000_000)
                     if pointer:
                         x.data_ptr()
                     else:
                         x.add_(2)
                     torch._C._cow_record_done(x)
                     x.add_(3)
-                with torch.cuda.stream(c):
+                with torch.get_device_module(device).stream(c):
                     y.add_(1)
                 a.wait_stream(b)
                 a.wait_stream(c)
@@ -346,8 +357,8 @@ class TestCOW(TestCase):
                 ptr = y.const_data_ptr()
                 for stream in [b, c, d]:
                     stream.wait_stream(a)
-                with torch.cuda.stream(b):
-                    torch.cuda._sleep(20_000_000)
+                with torch.get_device_module(device).stream(b):
+                    torch.get_device_module(device)._sleep(20_000_000)
                     first = x * 2
                     torch._C._cow_record_done(x)
                     torch._C._cow_record_done(alias)
@@ -355,12 +366,12 @@ class TestCOW(TestCase):
                     with self.assertRaisesRegex(RuntimeError, "completed COW"):
                         getattr(tensor, op)()
                 del tensor, alias, x
-                with torch.cuda.stream(c):
+                with torch.get_device_module(device).stream(c):
                     second = z * 3
                     torch._C._cow_record_done(z)
                 del z
                 if steal:
-                    with torch.cuda.stream(d):
+                    with torch.get_device_module(device).stream(d):
                         y.add_(1)
                     a.wait_stream(d)
                 else:
@@ -375,6 +386,7 @@ class TestCOW(TestCase):
                 self.assertEqual(y, inp + 1 if steal else torch.full_like(inp, 99))
 
     @skipIfRocm
+    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/XXXX_COWCUDABIND")
     @requires_cuda_python_bindings
     @parametrize("materialize", [False, True])
     def test_completion_does_not_wait_for_later_work(self, device, materialize):
@@ -385,7 +397,7 @@ class TestCOW(TestCase):
                 ptr = y.const_data_ptr()
                 b.wait_stream(a)
                 c.wait_stream(a)
-                with torch.cuda.stream(b):
+                with torch.get_device_module(device).stream(b):
                     out = x.add_(2) if materialize else x * 3
                     torch._C._cow_record_done(x)
                     self.assertEqual(torch._C._is_cow_tensor(x), not materialize)
@@ -400,7 +412,7 @@ class TestCOW(TestCase):
                 late_nodes = _capture_ancestors(a) - before
                 torch._C._cow_record_done(x)
                 del x
-                with torch.cuda.stream(c):
+                with torch.get_device_module(device).stream(c):
                     y.add_(1)
                 self.assertTrue(late_nodes)
                 self.assertTrue(_capture_ancestors(c).isdisjoint(late_nodes))
@@ -440,15 +452,16 @@ class TestCOW(TestCase):
                     self.assertEqual(y, torch.full_like(y, i + 11))
                     self.assertEqual(z, torch.full_like(z, i + 21))
 
+    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/6669")
     @parametrize("same_stream", [False, True])
     def test_lazy_clone_graph_input_uses_eager_copy(self, device, same_stream):
-        a = torch.cuda.Stream(device=device)
-        current = torch.cuda.current_stream(device)
-        with torch.cuda.stream(a if same_stream else current):
+        a = torch.get_device_module(device).Stream(device=device)
+        current = torch.accelerator.current_stream(device)
+        with torch.get_device_module(device).stream(a if same_stream else current):
             inp = torch.ones(1024, device=device)
         ptr = inp.data_ptr()
         a.wait_stream(current)
-        with torch.cuda.stream(a):
+        with torch.get_device_module(device).stream(a):
             with _capture(a) as graph:
                 out = inp._lazy_clone()
                 readonly = out * 2
@@ -464,8 +477,9 @@ class TestCOW(TestCase):
                 self.assertEqual(out, inp + 1)
         current.wait_stream(a)
 
+    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/6669")
     def test_capture_boundary_errors(self, device):
-        a = torch.cuda.Stream(device=device)
+        a = torch.get_device_module(device).Stream(device=device)
         x = torch.ones(1024, device=device)
         y = x._lazy_clone()
         with _capture(a) as graph:
@@ -496,6 +510,7 @@ class TestCOW(TestCase):
         graph.replay()
         self.assertEqual(y, torch.ones_like(y))
 
+    @expectedFailureXPU  # https://github.com/intel/torch-xpu-ops/issues/6670
     def test_graph_output_snapshot(self, device):
         with _streams(device, 1) as (a,):
             inp = torch.ones(1024, device=device)
@@ -559,7 +574,9 @@ class TestCOWFallback(TestCase):
         self.assertEqual(y, torch.ones_like(y))
 
 
-instantiate_device_type_tests(TestCOW, globals(), only_for="cuda")
+instantiate_device_type_tests(
+    TestCOW, globals(), only_for=("cuda", "xpu"), allow_xpu=True
+)
 instantiate_device_type_tests(TestCOWFallback, globals(), only_for="cuda")
 
 if __name__ == "__main__":
