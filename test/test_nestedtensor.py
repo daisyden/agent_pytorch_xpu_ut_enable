@@ -2212,7 +2212,7 @@ class TestNestedTensorDeviceType(NestedTensorTestCase):
             torch.nn.functional.softmax(nt_noncontiguous, -1),
         )
 
-    @onlyCUDA
+    @onlyAccelerator
     @dtypes(torch.half, torch.bfloat16)
     def test_softmax_dtype_float(self, device, dtype):
         nt = random_nt(device, dtype, 4, (4, 4))
