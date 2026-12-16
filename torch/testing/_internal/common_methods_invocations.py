@@ -20154,6 +20154,7 @@ op_db: list[OpInfo] = [
     OpInfo('scatter',
            dtypes=all_types_and_complex_and(torch.bool, torch.half, torch.bfloat16),
            dtypesIfCUDA=all_types_complex_float8_and(torch.bool, torch.half, torch.bfloat16),
+           dtypesIfXPU=all_types_complex_float8_and(torch.bool, torch.half, torch.bfloat16),
            dtypesIfMPS=all_types_and_complex_and(torch.bool, torch.half, torch.bfloat16, torch.float8_e4m3fn),
            supports_forward_ad=True,
            supports_fwgrad_bwgrad=True,
@@ -20169,8 +20170,6 @@ op_db: list[OpInfo] = [
                DecorateInfo(unittest.skip('Skipped!'), 'TestTensorMetaProp', 'test_inplace_ops_propagate_requires_grad_metadata',
                             dtypes=float8_types()),
                DecorateInfo(unittest.skip('Skipped!'), 'TestDecomp', 'test_comprehensive', dtypes=float8_types()),
-               # intel/torch-xpu-ops/issues/5429
-               DecorateInfo(unittest.skip('Skipped!'), None, None, dtypes=float8_types(), device_type='xpu'),
            )),
     UnaryUfuncInfo(
         'bfloat16',
