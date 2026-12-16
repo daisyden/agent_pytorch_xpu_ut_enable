@@ -197,7 +197,7 @@ C10D_BACKENDS: tuple[BackendConfig, ...] = (
         supports_collectives_timing=True,
         gap_issues={
             "gather_single": "https://github.com/intel/torch-xpu-ops/issues/5385",
-            "nan_check_hook": "https://github.com/intel/torch-xpu-ops/issues/6144",
+            "nan_check_hook": "https://github.com/intel/torch-xpu-ops/issues/XXXX_XPUASRTABRT",
             "split_group": "https://github.com/intel/torch-xpu-ops/issues/5385",
             "work results": "https://github.com/intel/torch-xpu-ops/issues/5409",
         },
