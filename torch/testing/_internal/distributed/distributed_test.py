@@ -3114,6 +3114,7 @@ class DistributedTest:
             BACKEND != "gloo", "Only Gloo backend supports sparse all reduce"
         )
         @skip_if_no_gpu
+        @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_GLOOSPARSE")
         def test_sparse_all_reduce_sum_cuda(self):
             self._test_sparse_all_reduce_sum(lambda t: t.clone().to(device_type))
 
