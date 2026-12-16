@@ -685,7 +685,11 @@ class TestFlexDecoding(InductorTestCase):
             q = x.view(2, Q_S, Hq, D).transpose(1, 2) * scale
             return flex_attention(q, k, v, enable_gqa=Hq != Hkv)
 
-        self.assertEqual(torch.compile(f)(x, k, v), f(x, k, v))
+        # with_tf32_off does not cover the oneDNN TF32 enabled above for XPU
+        with torch.backends.mkldnn.flags(
+            enabled=None, deterministic=None, allow_tf32=False
+        ):
+            self.assertEqual(torch.compile(f)(x, k, v), f(x, k, v))
 
     @supported_platform
     @parametrize_device_dtype("dtypes_fast")
