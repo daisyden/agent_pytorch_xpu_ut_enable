@@ -40,7 +40,6 @@ from torch.testing._internal.common_device_type import (
     onlyAccelerator,
     preserves_device_selection,
     skipCUDAIf,
-    skipXPUIf,
 )
 from torch.testing._internal.common_quantization import skipIfNoDynamoSupport
 from torch.testing._internal.common_utils import (
@@ -13733,7 +13732,6 @@ class <lambda>(torch.nn.Module):
 
     @skipIfTorchDynamo("Graph is not captured by backend if test with dynamo")
     @skipCUDAIf(not PLATFORM_SUPPORTS_TRITON, "triton")
-    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/5193")
     @parametrize("dynamic", [True, False])
     def test_cond_auto_functionalize_union_input_mutation(self, device, dynamic):
         class M(torch.nn.Module):
