@@ -4188,6 +4188,34 @@ instantiate_device_type_tests(
 )
 
 
+@unittest.skipIf(not torch.accelerator.is_available(), "requires an accelerator")
+class TestStreamsAccelerator(torch._dynamo.test_case.TestCase):
+    def test_cuda_current_stream_no_index_inside_stream_context(self):
+        """An indexless device argument means the current stream of the
+        tracked device: inside a stream context entered in the compiled
+        function, that is the context's stream."""
+        device_type = torch.accelerator.current_accelerator().type
+        device_mod = torch.get_device_module(device_type)
+
+        def fn(x, s, arg):
+            with device_mod.stream(s):
+                return device_mod.current_stream(arg), x + 1
+
+        s = device_mod.Stream()
+        x = torch.zeros(2, device=device_type)
+        compiled = torch.compile(fn, backend="eager", fullgraph=True)
+        for name, arg in (
+            ("str", device_type),
+            ("torch.device", torch.device(device_type)),
+        ):
+            with self.subTest(form=name):
+                got = compiled(x, s, arg)[0]
+                self.assertEqual(
+                    (got.device_index, got.stream_id),
+                    (s.device_index, s.stream_id),
+                )
+
+
 @requires_cuda
 class TestStreamsCUDASpecific(torch._dynamo.test_case.TestCase):
     def test_synchronize_indexless_device_resolves_current_device(self) -> None:
@@ -4548,26 +4576,6 @@ class TestStreamsCUDASpecific(torch._dynamo.test_case.TestCase):
             self.assertEqual(
                 (got.device_index, got.stream_id), (exp.device_index, exp.stream_id)
             )
-
-    def test_cuda_current_stream_no_index_inside_stream_context(self):
-        """An indexless device argument means the current stream of the
-        tracked device: inside a stream context entered in the compiled
-        function, that is the context's stream."""
-
-        def fn(x, s, arg):
-            with torch.cuda.stream(s):
-                return torch.cuda.current_stream(arg), x + 1
-
-        s = torch.cuda.Stream()
-        x = torch.zeros(2, device="cuda")
-        compiled = torch.compile(fn, backend="eager", fullgraph=True)
-        for name, arg in (("str", "cuda"), ("torch.device", torch.device("cuda"))):
-            with self.subTest(form=name):
-                got = compiled(x, s, arg)[0]
-                self.assertEqual(
-                    (got.device_index, got.stream_id),
-                    (s.device_index, s.stream_id),
-                )
 
     def test_cuda_current_stream_with_entered_stream(self):
         """Verify that torch.cuda.current_stream().cuda_stream returns the
