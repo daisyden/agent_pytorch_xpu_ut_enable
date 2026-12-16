@@ -18,6 +18,8 @@ from torch.testing._internal.common_device_type import instantiate_device_type_t
 from torch.testing._internal.common_utils import (
     instantiate_parametrized_tests,
     parametrize,
+    skipIfXpu,
+    subtest,
 )
 from torch.testing._internal.inductor_utils import GPU_TYPE, HAS_GPU, HAS_TRITON
 from torch.utils._ordered_set import OrderedSet
@@ -31,8 +33,8 @@ SCALAR_ACCUMULATOR_CONFIG = {
     "triton.scalar_accumulators": True,
 }
 requires_nvidia_cuda = unittest.skipUnless(
-    GPU_TYPE == "cuda" and torch.version.hip is None,
-    "scalar online-softmax accumulators are CUDA-only",
+    GPU_TYPE in ("cuda", "xpu") and torch.version.hip is None,
+    "scalar online-softmax accumulators need NVIDIA CUDA or XPU",
 )
 
 
@@ -580,10 +582,16 @@ class TestScalarAccumulators(TestCase):
         self.assertIn("online_softmax_combine(", code)
 
     @parametrize("op", (torch.softmax, torch.log_softmax))
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_softmax_ops(self, op):
         x = torch.randn(4, 8193, device=GPU_TYPE)
         self.check_codegen(lambda t: op(t, dim=-1), x)
 
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_50k_reduction_bucket(self):
         storage = torch.randn(4, 50272, dtype=torch.bfloat16, device=GPU_TYPE)
         _, code = self.check_codegen(
@@ -591,7 +599,20 @@ class TestScalarAccumulators(TestCase):
         )
         self.assertIn(self.HINT, code)
 
-    @parametrize("reduction_numel,uses_scalar", [(4096, False), (4097, True)])
+    @parametrize(
+        "reduction_numel,uses_scalar",
+        [
+            (4096, False),
+            subtest(
+                (4097, True),
+                decorators=[
+                    skipIfXpu(
+                        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+                    )
+                ],
+            ),
+        ],
+    )
     def test_reduction_size_threshold(self, reduction_numel, uses_scalar):
         x = torch.randn(2, reduction_numel, device=GPU_TYPE)
         self.check_codegen(_prepare_softmax, x, -1, uses_scalar=uses_scalar)
@@ -601,7 +622,20 @@ class TestScalarAccumulators(TestCase):
         _, code = self.check_codegen(_prepare_softmax, x, 0, uses_scalar=False)
         self.assertIn("online_softmax_combine(", code)
 
-    @parametrize("num_inputs,uses_scalar", [(3, True), (4, False)])
+    @parametrize(
+        "num_inputs,uses_scalar",
+        [
+            subtest(
+                (3, True),
+                decorators=[
+                    skipIfXpu(
+                        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+                    )
+                ],
+            ),
+            (4, False),
+        ],
+    )
     def test_read_limit(self, num_inputs, uses_scalar):
         def f(*args):
             value = args[0]
@@ -612,6 +646,9 @@ class TestScalarAccumulators(TestCase):
         args = [torch.randn(128, 8192, device=GPU_TYPE) for _ in range(num_inputs)]
         self.check_codegen(f, *args, uses_scalar=uses_scalar)
 
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_allows_fused_gather(self):
         def f(logits, target):
             xmax, xsum = _prepare_softmax(logits, -1)
@@ -622,7 +659,20 @@ class TestScalarAccumulators(TestCase):
         target = torch.randint(0, 8192, (128,), device=GPU_TYPE)
         self.check_codegen(f, logits, target)
 
-    @parametrize("materialized_outputs,uses_scalar", [(1, True), (2, False)])
+    @parametrize(
+        "materialized_outputs,uses_scalar",
+        [
+            subtest(
+                (1, True),
+                decorators=[
+                    skipIfXpu(
+                        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+                    )
+                ],
+            ),
+            (2, False),
+        ],
+    )
     def test_materialized_output_limit(self, materialized_outputs, uses_scalar):
         def f(x, bias):
             logits = (x + bias).to(torch.bfloat16)
@@ -635,6 +685,9 @@ class TestScalarAccumulators(TestCase):
         bias = torch.randn(8192, device=GPU_TYPE)
         self.check_codegen(f, x, bias, uses_scalar=uses_scalar, rtol=1e-2, atol=1e-2)
 
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_dynamic_batch_uses_scalar_path(self):
         torch._dynamo.reset()
         counter = torch._dynamo.testing.CompileCounterWithBackend("inductor")
@@ -649,6 +702,9 @@ class TestScalarAccumulators(TestCase):
         self.assertEqual(_prepare_softmax(x, -1), opt_f(x, -1), rtol=1e-3, atol=1e-3)
         self.assertEqual(counter.frame_count, 1)
 
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_unmasked_loop(self):
         # xnumel 1 and rnumel a multiple of the largest R0_BLOCK need no masks,
         # so the combine receives a literal True mask.
@@ -671,6 +727,9 @@ class TestScalarAccumulators(TestCase):
         self.assertNotIn(self.MARKER, code)
         self.assertIn("online_softmax_combine(", code)
 
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_extra_reduction_stays_scalar(self):
         def f(x):
             xmax, xsum = _prepare_softmax(x, -1)
@@ -689,6 +748,9 @@ class TestScalarAccumulators(TestCase):
         _, code = self.check_codegen(f, x, uses_scalar=False, marker=self.HINT)
         self.assertIn("tl.full([XBLOCK, R0_BLOCK]", code)
 
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_arg_reductions(self):
         def f(x):
             xmax, xsum = _prepare_softmax(x, -1)
@@ -712,6 +774,9 @@ class TestScalarAccumulators(TestCase):
         _, code = self.check_codegen(f, x, uses_scalar=False, marker=self.HINT)
         self.assertIn("tl.full([XBLOCK, R0_BLOCK]", code)
 
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_scalar_loop_ops(self):
         def f(x):
             xmax, xsum = _prepare_softmax(x, -1)
@@ -722,6 +787,9 @@ class TestScalarAccumulators(TestCase):
         _, code = self.check_codegen(f, x, marker=self.HINT)
         self.assertEqual(code.count("tl.full([XBLOCK, 1], "), 3)
 
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_narrow_int_sum_beside_softmax(self):
         def f(x):
             xmax, xsum = _prepare_softmax(x.float(), -1)
@@ -731,6 +799,9 @@ class TestScalarAccumulators(TestCase):
         self.check_codegen(f, x, marker=self.HINT)
 
     @parametrize("dtype", [torch.int32, torch.int64, torch.bfloat16])
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_reductions_beside_softmax(self, dtype):
         def f(x):
             xmax, xsum = _prepare_softmax(x.float(), -1)
@@ -748,6 +819,9 @@ class TestScalarAccumulators(TestCase):
         self.check_codegen(f, x, uses_scalar=False, marker=self.HINT)
 
     @parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_nan_and_inf_rows(self, dtype):
         rows, cols = 7, 8193
         x = torch.randn(rows, cols, device=GPU_TYPE, dtype=dtype)
@@ -772,6 +846,9 @@ class TestScalarAccumulators(TestCase):
         self.assertEqual(act[1][3], torch.full_like(act[1][3], cols))
 
     @parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32])
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_acc_with_fp64(self, dtype):
         x = torch.randn(128, 8193, device=GPU_TYPE, dtype=dtype)
         ref_fp64 = _prepare_softmax(x.to(torch.float64), -1)
@@ -806,6 +883,9 @@ class TestScalarAccumulators(TestCase):
         self.assertEqual(indices, torch.zeros_like(indices))
 
     @inductor_config.patch({"triton.max_tiles": 3, "triton.prefer_nd_tiling": True})
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_SCALAR_ACCUMULATORS_XPU"
+    )
     def test_3d_tiling(self):
         def f(x, y):
             return (x * y).softmax(dim=-1)
