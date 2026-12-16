@@ -20,12 +20,18 @@ if not dist.is_available():
     sys.exit(0)
 
 from torch.testing._internal.common_distributed import MultiProcessTestCase
-from torch.testing._internal.common_utils import run_tests, TEST_CUDA
+from torch.testing._internal.common_utils import (
+    run_tests,
+    skipIfXpu,
+    TEST_CUDA,
+    TEST_XPU,
+)
 
 
 SUSPEND_RESUME_BACKENDS = [
     ("nccl2", "cuda", False),
     ("nccl-lazy", "cuda", True),
+    ("xccl", "xpu", False),
 ]
 
 
@@ -68,13 +74,12 @@ class AbstractSuspendResumeTest:
         else:
             dist.recv(recv_tensor, peer)
             dist.send(send_tensor, peer)
-        torch.cuda.synchronize()
+        torch.accelerator.synchronize()
         self.assertEqual(recv_tensor, torch.full_like(recv_tensor, float(peer)))
 
     def _init_pg(self):
         os.environ["LOCAL_RANK"] = str(self.rank)
-        if self.device_type == "cuda":
-            torch.cuda.set_device(self.rank)
+        torch.accelerator.set_device_index(self.rank)
         store = dist.FileStore(self.file_name, self.world_size)
         dist.init_process_group(
             self.backend_name,
@@ -87,11 +92,12 @@ class AbstractSuspendResumeTest:
         # Run a large collective so the communicator allocates internal
         # (suspendable) memory.
         dist.all_reduce(torch.zeros(1024 * 1024 * 64, device=self.device))
-        torch.cuda.synchronize()
+        torch.accelerator.synchronize()
         if self.create_pair_channel:
             self._exchange_with_peer()
             self.assertEqual(self.backend._num_active_channels(), 1)
 
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/5385")
     def test_memory_stats(self):
         self._init_pg()
         stats = self.backend.memory_stats()
@@ -100,6 +106,7 @@ class AbstractSuspendResumeTest:
             self.assertIn(key, stats)
         self.assertEqual(stats["suspended"], 0)
 
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/5385")
     def test_suspend(self):
         self._init_pg()
         self.backend.suspend()
@@ -110,6 +117,7 @@ class AbstractSuspendResumeTest:
         finally:
             self.backend.resume()
 
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/5385")
     def test_suspend_resume_cycle(self):
         self._init_pg()
         self.backend.suspend()
@@ -120,7 +128,7 @@ class AbstractSuspendResumeTest:
         # The communicator must still work after a suspend/resume cycle.
         tensor = torch.ones(1024, device=self.device)
         dist.all_reduce(tensor)
-        torch.cuda.synchronize()
+        torch.accelerator.synchronize()
         expected = torch.full((1024,), float(self.world_size), device=self.device)
         self.assertEqual(tensor, expected)
         if self.create_pair_channel:
@@ -147,6 +155,11 @@ def _make_suspend_resume_test_class(backend_name, device_type, create_pair_chann
         cls = unittest.skipIf(
             not TEST_CUDA or torch.cuda.device_count() < 2 or not _has_nccl_offload(),
             "suspend/resume requires 2+ GPUs and NCCL 2.29.7+",
+        )(cls)
+    elif device_type == "xpu":
+        cls = unittest.skipIf(
+            not TEST_XPU or torch.xpu.device_count() < 2,
+            "suspend/resume requires 2+ XPUs",
         )(cls)
     return cls
 
