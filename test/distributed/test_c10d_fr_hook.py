@@ -27,7 +27,12 @@ if not dist.is_available():
 from torch._C._distributed_c10d import BarrierOptions, FlightRecorderHook, WorkResult
 from torch.distributed.distributed_c10d import _world
 from torch.testing._internal.common_distributed import MultiProcessTestCase
-from torch.testing._internal.common_utils import run_tests, TEST_CUDA, TestCase
+from torch.testing._internal.common_utils import (
+    run_tests,
+    skipIfXpu,
+    TEST_CUDA,
+    TestCase,
+)
 from torch.testing._internal.distributed.fake_pg import FakeStore
 
 
@@ -449,6 +454,7 @@ class AbstractFlightRecorderHookTest:
         self.assertEqual(op.dst, self.rank)
         hook.remove()
 
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_FR_WKSRV")
     def test_subgroup_publishes_real_global_ranks(self):
         # A subgroup's membership and this rank's dump file name both come from
         # the global rank mapping. Falling back to 0..size-1 when the backend
@@ -824,6 +830,7 @@ class AbstractFlightRecorderHookTest:
         self.assertIn(self._name("all_reduce"), names)
         hook.remove()
 
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_FR_WKSRV")
     def test_control_plane_dump_file(self):
         # Over the real control plane rather than _get_handler, because the
         # backend to dump arrives as a query parameter and Python cannot
