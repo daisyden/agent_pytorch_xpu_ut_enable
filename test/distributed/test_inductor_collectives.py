@@ -1095,7 +1095,7 @@ class TestCollectivesMultiProc(DynamoDistributedMultiProcTestCase):
         not HAS_GPU, "Inductor+accelerator needs triton and recent accelerator arch"
     )
     @skip_if_lt_x_gpu(2)
-    @xfailIf(TEST_XPU)  # https://github.com/intel/torch-xpu-ops/issues/1728
+    @xfailIf(TEST_XPU)  # https://github.com/intel/torch-xpu-ops/issues/XXXX_XCCL_ARBLOCK
     def test_eager_async_allreduce_inductor_wait(self):
         import torch.distributed as dist
         from torch._inductor.utils import run_and_get_code
