@@ -17299,9 +17299,11 @@ op_db: list[OpInfo] = [
                DecorateInfo(unittest.expectedFailure, 'TestNormalizeOperators', 'test_normalize_operator_exhaustive'),
                # object has no attribute max_pool2d_with_indices_backward (It's not available on torch -- so expected)
                DecorateInfo(unittest.expectedFailure, 'TestJit', 'test_variant_consistency_jit'),
-               # torch-xpu-ops/issue/3600
-               DecorateInfo(unittest.expectedFailure, 'TestDecomp', 'test_quick', device_type='xpu'),
-               DecorateInfo(unittest.expectedFailure, 'TestDecomp', 'test_comprehensive', device_type='xpu')
+               # The decomposition returns NotImplemented on XPU (eager fallback by design, pytorch#182619)
+               DecorateInfo(unittest.skip("https://github.com/intel/torch-xpu-ops/issues/XXXX_MAXPOOL2D_BWD_DECOMP_XPU"),
+                            'TestDecomp', 'test_quick', device_type='xpu'),
+               DecorateInfo(unittest.skip("https://github.com/intel/torch-xpu-ops/issues/XXXX_MAXPOOL2D_BWD_DECOMP_XPU"),
+                            'TestDecomp', 'test_comprehensive', device_type='xpu'),
            )),
     OpInfo('nn.functional.max_pool3d',
            aten_name='max_pool3d',

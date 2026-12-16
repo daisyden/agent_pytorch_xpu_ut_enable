@@ -460,7 +460,6 @@ CROSS_REF_EXCLUDE_SET = {
     (None, None, "nn.functional.adaptive_max_pool1d"),
     (None, None, "nn.functional.adaptive_max_pool2d"),
     (None, None, "nn.functional.adaptive_max_pool3d"),
-    ("xpu", None, "max_pool2d_with_indices_backward"),
     ("xpu", torch.int8, "__rmatmul__"),
     ("xpu", torch.uint8, "__rmatmul__"),
     ("xpu", torch.int8, "tensordot"),
