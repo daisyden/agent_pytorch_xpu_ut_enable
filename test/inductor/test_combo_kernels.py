@@ -1239,7 +1239,9 @@ class ComboKernelTests(TestCase):
         self.assertEqual(torch._inductor.metrics.generated_kernel_count, 2)
 
     @unittest.skipIf(not kineto_available(), "Kineto is required")
-    @skipIfXpu(msg="Profiler JSON traceEvents is not supported on XPU")
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_XPU_PROFILER_KERNEL_GRID_ARG"
+    )
     @requires_gpu_and_triton
     @fresh_cache()
     def test_combo_kernel_per_config_subkernel_block_size(self):
@@ -1320,7 +1322,9 @@ class ComboKernelTests(TestCase):
             FileCheck().check("pid_offset = pid").run(code[0])
 
     @unittest.skipIf(not kineto_available(), "Kineto is required")
-    @skipIfXpu(msg="Profiler JSON traceEvents is not supported on XPU")
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_XPU_PROFILER_KERNEL_GRID_ARG"
+    )
     @requires_gpu_and_triton
     @torch._dynamo.config.patch("assume_static_by_default", False)
     def test_combo_kernel_dynamic_shapes_grid_changes(self):
@@ -1692,10 +1696,7 @@ class ComboKernelTests(TestCase):
         self.assertEqual(separated, 2)
 
     @requires_gpu_and_triton
-    @skipIfXpu(
-        msg="dynamic_scale_rblock requires GPU-specific device properties "
-        "(major, regs_per_multiprocessor, warp_size) not available on XPU"
-    )
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/4389")
     @torch._inductor.config.patch(
         {
             "combo_kernel_per_subkernel_blocks": True,
