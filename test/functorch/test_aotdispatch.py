@@ -12774,7 +12774,6 @@ class TestPartitioningDevice(AOTTestCase):
     # --- CompiledFunction.forward codegen tests ---
 
     @onlyAccelerator
-    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/5255")
     def test_compiled_forward_rng_codegen(self, device):
         # _rng_add_ is emitted when num_graphsafe_rng_states > 0, which
         # requires recomputable RNG ops (e.g. from activation checkpointing).
@@ -12800,7 +12799,6 @@ class TestPartitioningDevice(AOTTestCase):
     # --- CompiledFunction.backward codegen tests ---
 
     @onlyAccelerator
-    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/5255")
     def test_compiled_backward_rng_codegen(self, device):
         # _rng_add_ is emitted when num_graphsafe_rng_states > 0, which
         # requires recomputable RNG ops (e.g. from activation checkpointing),
@@ -15800,7 +15798,10 @@ instantiate_device_type_tests(
 
 instantiate_parametrized_tests(TestCompiledGraphWrapper)
 instantiate_device_type_tests(
-    TestCompiledGraphWrapperDeviceType, globals(), only_for=("cpu", "cuda")
+    TestCompiledGraphWrapperDeviceType,
+    globals(),
+    only_for=("cpu", "cuda", "xpu"),
+    allow_xpu=True,
 )
 instantiate_device_type_tests(TestEagerFusionOpInfo, globals(), only_for="cpu")
 instantiate_device_type_tests(TestEagerFusionModuleInfo, globals(), only_for="cpu")
