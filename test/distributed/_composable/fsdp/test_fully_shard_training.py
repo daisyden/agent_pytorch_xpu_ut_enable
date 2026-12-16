@@ -1054,7 +1054,7 @@ class TestFullyShard1DTrainingCompose(FSDPTestContinuous):
 
     @skip_if_lt_x_gpu(2)
     @compiled_fsdp_test(compile_compute_on_module=Transformer)
-    @xfailIf(TEST_XPU)  # https://github.com/intel/torch-xpu-ops/issues/1661
+    @xfailIf(TEST_XPU)  # https://github.com/intel/torch-xpu-ops/issues/6374
     def test_train_parity_with_activation_checkpointing(self):
         """
         Tests train parity against DDP when composing with activation
@@ -2748,7 +2748,6 @@ class TestFullyShardGradientAccumulation(FSDPTestContinuous):
             self.assertEqual(ref_param.grad, param.grad.full_tensor())
 
     @skip_if_lt_x_gpu(2)
-    @unittest.skipIf(device_type.type != "cuda", "CUDA stream test requires CUDA")
     def test_manual_backward_finalization_async_cross_stream(self):
         model = nn.Sequential(
             nn.Linear(8, 8, bias=False),
@@ -2891,7 +2890,6 @@ class TestFullyShardGradientAccumulation(FSDPTestContinuous):
             self.assertEqual(ref_param.grad, param.grad.full_tensor())
 
     @skip_if_lt_x_gpu(2)
-    @unittest.skipIf(device_type.type != "cuda", "CUDA stream test requires CUDA")
     def test_manual_backward_finalization_recycles_across_streams(self):
         torch.manual_seed(42)
         model = nn.Sequential(
