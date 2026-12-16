@@ -12,9 +12,11 @@ from torch.testing._internal.common_device_type import (
     dtypes,
     instantiate_device_type_tests,
     onlyAccelerator,
+    skipXPUIf,
 )
 from torch.testing._internal.common_dtype import float8_types_and
 from torch.testing._internal.common_utils import (
+    decorateIf,
     HardwareClassification,
     parametrize,
     run_tests,
@@ -272,6 +274,10 @@ class TestRoundedConversion(TestCase):
                 self.assertEqual(actual.device, x_dev.device)
                 self.assertSameValues(actual, _expected(x.double(), dst, mode), x)
 
+    @decorateIf(
+        skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/5925"),
+        lambda params: params["pair"][1] is torch.float8_e5m3fnu,
+    )
     @parametrize("pair", PAIRS, name_fn=_pair_name)
     def test_default_matches_reference(self, device, pair):
         src, dst = pair
@@ -410,6 +416,7 @@ class TestRoundedConversion(TestCase):
                         equal_nan=True,
                     )
 
+    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/6659")
     @dtypes(torch.float16, torch.bfloat16)
     def test_double_rounding(self, device, dtype):
         # Just above the midpoint between 1 and the next value of dtype, but
@@ -647,7 +654,7 @@ class TestRoundedConversion(TestCase):
             self.assertEqual(y.cpu(), expected, atol=0, rtol=0)
 
 
-instantiate_device_type_tests(TestRoundedConversion, globals())
+instantiate_device_type_tests(TestRoundedConversion, globals(), allow_xpu=True)
 
 
 class TestRoundedConversionPython(TestCase):
