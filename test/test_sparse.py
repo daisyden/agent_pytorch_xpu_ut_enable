@@ -571,31 +571,6 @@ class TestSparseOnlyCPU(TestSparseBase):
         test_shape(1000, 100, 0, 0)
 
 
-class TestSparseOnlyCUDA(TestSparseBase):
-    hw_classification = HardwareClassification.CUDA
-
-    @skipCUDAIfRocm
-    @dtypes(torch.float32, torch.float64, torch.complex64, torch.complex128)
-    def test_mm_deterministic(self, device, dtype):
-        # gh-202030; values in deterministic mode are checked by the @deterministiconoff tests.
-        # The dtypes are all that the CUDA COO kernel (csrmm2) supports.
-        a, b = hub_sparse_mm_inputs(device, dtype)
-        c = torch.randn_like(b)
-        b1 = b[:, :1].contiguous()  # cuSPARSE: "For n == 1, the routine may use cusparseSpMV()"
-
-        def mm_backward():
-            d = b.detach().requires_grad_()
-            torch.sparse.mm(a, d).backward(c)
-            return d.grad
-
-        check_sparse_mm_deterministic(self, [
-            ("mm", lambda: torch.mm(a, b)),
-            ("mm column-major", lambda: torch.mm(a, b.t().contiguous().t())),
-            ("mm n=1", lambda: torch.mm(a, b1)),
-            ("addmm", lambda: torch.addmm(c, a, b, beta=0.5, alpha=2)),
-            ("mm backward", mm_backward),
-        ])
-
 class TestSparse(TestSparseBase):
     hw_classification = HardwareClassification.ACCELERATOR
 
@@ -4541,6 +4516,28 @@ class TestSparse(TestSparseBase):
 class TestSparseOneOff(TestCase):
     hw_classification = HardwareClassification.ACCELERATOR
 
+    @skipCUDAIfRocm
+    @dtypes(torch.float32, torch.float64, torch.complex64, torch.complex128)
+    def test_mm_deterministic(self, device, dtype):
+        # gh-202030; values in deterministic mode are checked by the @deterministiconoff tests.
+        # The dtypes are all that the CUDA COO kernel (csrmm2) supports.
+        a, b = hub_sparse_mm_inputs(device, dtype)
+        c = torch.randn_like(b)
+        b1 = b[:, :1].contiguous()  # cuSPARSE: "For n == 1, the routine may use cusparseSpMV()"
+
+        def mm_backward():
+            d = b.detach().requires_grad_()
+            torch.sparse.mm(a, d).backward(c)
+            return d.grad
+
+        check_sparse_mm_deterministic(self, [
+            ("mm", lambda: torch.mm(a, b)),
+            ("mm column-major", lambda: torch.mm(a, b.t().contiguous().t())),
+            ("mm n=1", lambda: torch.mm(a, b1)),
+            ("addmm", lambda: torch.addmm(c, a, b, beta=0.5, alpha=2)),
+            ("mm backward", mm_backward),
+        ])
+
     def test_device_from_cpu(self, device):
         with self.assertRaisesRegex(
                 RuntimeError,
@@ -6051,7 +6048,6 @@ instantiate_device_type_tests(TestSparseUnaryUfuncs, globals(), allow_mps=True, 
 instantiate_device_type_tests(TestSparseMaskedReductions, globals(), allow_xpu=True, except_for='meta')
 
 instantiate_device_type_tests(TestSparseOnlyCPU, globals(), only_for="cpu")
-instantiate_device_type_tests(TestSparseOnlyCUDA, globals(), only_for="cuda")
 
 # e.g., TestSparseCPU, TestSparseCUDA, and TestSparseXPU
 instantiate_device_type_tests(TestSparse, globals(), allow_mps=True, allow_xpu=True, except_for='meta')
