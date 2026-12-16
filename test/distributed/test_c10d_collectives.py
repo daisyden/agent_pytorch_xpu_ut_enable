@@ -254,6 +254,7 @@ class AbstractCollectivesTest(CollectivesTestMixin, C10dBackendTestContinuous):
         self._test_transport_matrix(self._test_gather)
 
     def test_gather_into_tensor(self):
+        # xccl: https://github.com/intel/torch-xpu-ops/issues/6260
         if not self.supports_gather_single:
             skip_unsupported(self, "gather_single")
         tensor = self._tensor(4, torch.float32)
