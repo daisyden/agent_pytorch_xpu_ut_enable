@@ -3815,7 +3815,7 @@ class TestTestParametrizationDeviceType(TestCase):
         device_type = torch.device(device).type
         locals_dict = dict(locals())
         instantiate_device_type_tests(
-            TestParametrized, locals_dict, only_for=device_type
+            TestParametrized, locals_dict, only_for=device_type, allow_xpu=True
         )
 
         device_cls = locals_dict[f"TestParametrized{device_type.upper()}"]
@@ -3844,7 +3844,7 @@ class TestTestParametrizationDeviceType(TestCase):
                 pass
 
         locals_dict = dict(locals())
-        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
         expected_test_names = [name.format(device_cls.__name__, device) for name in (
@@ -3865,7 +3865,7 @@ class TestTestParametrizationDeviceType(TestCase):
 
         locals_dict = dict(locals())
         with self.assertRaisesRegex(RuntimeError, 'contains a "." character'):
-            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
     def test_empty_param_names(self, device):
         # If no param names are passed, ensure things still work without parametrization.
@@ -3881,7 +3881,7 @@ class TestTestParametrizationDeviceType(TestCase):
                 pass
 
         locals_dict = dict(locals())
-        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
         expected_test_names = [name.format(device_cls.__name__, device) for name in (
@@ -3910,7 +3910,7 @@ class TestTestParametrizationDeviceType(TestCase):
 
         with self.assertRaisesRegex(ValueError, 'An empty arg_values was passed'):
             locals_dict = dict(locals())
-            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
     def test_default_names(self, device):
         device = self.device_type
@@ -3926,7 +3926,7 @@ class TestTestParametrizationDeviceType(TestCase):
 
 
         locals_dict = dict(locals())
-        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
         expected_test_names = [name.format(device_cls.__name__, device) for name in (
@@ -3955,7 +3955,7 @@ class TestTestParametrizationDeviceType(TestCase):
                 pass
 
         locals_dict = dict(locals())
-        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
         expected_test_names = sorted(name.format(device_cls.__name__, device) for name in (
@@ -3989,7 +3989,7 @@ class TestTestParametrizationDeviceType(TestCase):
                 pass
 
         locals_dict = dict(locals())
-        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
         expected_test_names = [name.format(device_cls.__name__, device) for name in (
@@ -4026,7 +4026,7 @@ class TestTestParametrizationDeviceType(TestCase):
                 pass
 
         locals_dict = dict(locals())
-        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
         expected_test_names = [name.format(device_cls.__name__, device) for name in (
@@ -4081,7 +4081,7 @@ class TestTestParametrizationDeviceType(TestCase):
         locals_dict = dict(locals())
         # Under PYTORCH_TEST_OMIT_SKIPPED=1, cls_name=None skips in op_db omit supported_dtypes() names.
         with unittest.mock.patch("torch.testing._internal.common_utils.OMIT_SKIPPED_TESTS", False):
-            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
         expected_test_names = []
@@ -4106,7 +4106,7 @@ class TestTestParametrizationDeviceType(TestCase):
         locals_dict = dict(locals())
         # Likewise guard module_info.dtypes names against cls_name=None skips when omitting.
         with unittest.mock.patch("torch.testing._internal.common_utils.OMIT_SKIPPED_TESTS", False):
-            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
         expected_test_names = []
@@ -4167,7 +4167,7 @@ class TestTestParametrizationDeviceType(TestCase):
 
         device = self.device_type
         locals_dict = dict(locals())
-        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
 
         for test_func, name in _get_test_funcs_for_test_class(device_cls):
@@ -4221,7 +4221,7 @@ class TestTestParametrizationDeviceType(TestCase):
 
         device = self.device_type
         locals_dict = dict(locals())
-        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
 
         for test_func, name in _get_test_funcs_for_test_class(device_cls):
@@ -4245,7 +4245,7 @@ class TestTestParametrizationDeviceType(TestCase):
 
         device = self.device_type
         locals_dict = dict(locals())
-        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
 
         for test_func, name in _get_test_funcs_for_test_class(device_cls):
@@ -4265,7 +4265,7 @@ class TestTestParametrizationDeviceType(TestCase):
                 pass
 
         locals_dict = dict(locals())
-        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+        instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f'TestParametrized{device.upper()}']
         expected_test_names = [name.format(device_cls.__name__, device) for name in (
@@ -4293,7 +4293,7 @@ class TestTestParametrizationDeviceType(TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "handled multiple times"):
             locals_dict = dict(locals())
-            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
         # Verify proper error behavior with @ops + @dtypes, as both try to set dtype.
 
@@ -4305,7 +4305,7 @@ class TestTestParametrizationDeviceType(TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "handled multiple times"):
             locals_dict = dict(locals())
-            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
     def test_multiple_handling_of_same_param_error(self, device):
         # Test that multiple decorators handling the same param errors out.
@@ -4319,7 +4319,7 @@ class TestTestParametrizationDeviceType(TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "handled multiple times"):
             locals_dict = dict(locals())
-            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device)
+            instantiate_device_type_tests(TestParametrized, locals_dict, only_for=device, allow_xpu=True)
 
     @parametrize("x", [1, subtest(2, decorators=[unittest.expectedFailure]), 3])
     def test_subtest_expected_failure(self, device, x):
@@ -4373,7 +4373,7 @@ class TestTestParametrizationDeviceType(TestCase):
                     pass
 
             locals_dict = dict(locals())
-            instantiate_device_type_tests(TestDeviceOmitted, locals_dict, only_for=device)
+            instantiate_device_type_tests(TestDeviceOmitted, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f"TestDeviceOmitted{device.upper()}"]
         self.assertEqual(
@@ -4402,7 +4402,7 @@ class TestTestParametrizationDeviceType(TestCase):
                     pass
 
             locals_dict = dict(locals())
-            instantiate_device_type_tests(TestDeviceKept, locals_dict, only_for=device)
+            instantiate_device_type_tests(TestDeviceKept, locals_dict, only_for=device, allow_xpu=True)
 
         device_cls = locals_dict[f"TestDeviceKept{device.upper()}"]
         self.assertEqual(
@@ -4416,7 +4416,7 @@ class TestTestParametrizationDeviceType(TestCase):
 
 
 instantiate_parametrized_tests(TestTestParametrization)
-instantiate_device_type_tests(TestTestParametrizationDeviceType, globals())
+instantiate_device_type_tests(TestTestParametrizationDeviceType, globals(), allow_xpu=True)
 
 
 class TestImports(TestCase):
