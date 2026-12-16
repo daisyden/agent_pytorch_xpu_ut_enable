@@ -1072,7 +1072,7 @@ class TestFullyShardHSDPSyncCorrectness(FSDPTestContinuous):
                 )
 
     @skip_if_lt_x_gpu(2)
-    @unittest.skipIf(not TEST_CUDA, "HSDP sync correctness test is CUDA-only")
+    @unittest.skipIf(not hasattr(device_module, "_sleep"), "requires device sleep")
     def test_partial_repack_after_slow_all_reduce(self):
         # No input requires grad, so both post-backwards run in the final
         # callback. layer's finalize_backward releases its fp32 all-reduce
@@ -1113,7 +1113,7 @@ class TestFullyShardHSDPSyncCorrectness(FSDPTestContinuous):
         orig_all_reduce = dist.all_reduce
 
         def slow_all_reduce(*args, **kwargs):
-            torch.cuda._sleep(int(50 * get_cycles_per_ms()))
+            device_module._sleep(int(50 * get_cycles_per_ms(device_type.type)))
             return orig_all_reduce(*args, **kwargs)
 
         with mock.patch.object(dist, "all_reduce", slow_all_reduce):
