@@ -117,7 +117,7 @@ class DTensorInplaceViewTest(DTensorContinuousTestBase):
         self.assertEqual(make_full_tensor(dt), inp.squeeze(1))
 
 
-instantiate_device_type_tests(DTensorInplaceViewTest, globals())
+instantiate_device_type_tests(DTensorInplaceViewTest, globals(), allow_xpu=True)
 
 
 @instantiate_parametrized_tests
