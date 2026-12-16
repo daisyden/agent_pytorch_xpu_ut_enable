@@ -36,6 +36,7 @@ from torch.testing._internal.distributed._tensor.common_dtensor import (
 
 
 device_type = torch.device(get_devtype())
+device_module = torch.get_device_module(device_type)
 
 
 class TestFullyShardMemory(FSDPTestContinuous):
@@ -925,9 +926,8 @@ class TestFullyShardHSDPSyncCorrectness(FSDPTestContinuous):
     def world_size(self) -> int:
         return min(4, torch.get_device_module(device_type).device_count())
 
-    # This test is CUDA-specific because it relies on torch.cuda._sleep.
     @skip_if_lt_x_gpu(4)
-    @unittest.skipIf(not TEST_CUDA, "HSDP sync correctness test is CUDA-only")
+    @unittest.skipIf(not hasattr(device_module, "_sleep"), "requires device sleep")
     def test_ar_buffer_lifetime_mixed_dtype(self):
         """Regression guard for PR #140044 (`[FSDP2] Fix CUDA sync for bf16
         HSDP AR, fp32 params`).
@@ -1002,7 +1002,7 @@ class TestFullyShardHSDPSyncCorrectness(FSDPTestContinuous):
 
             def slow_all_reduce(*args, **kwargs):
                 torch.get_device_module(device_type)._sleep(
-                    int(50 * get_cycles_per_ms())
+                    int(50 * get_cycles_per_ms(device_type.type))
                 )
                 return orig_all_reduce(*args, **kwargs)
 
@@ -1132,9 +1132,8 @@ class TestFullyShardAllReduceHookSyncCorrectness(FSDPTestContinuous):
     def world_size(self) -> int:
         return min(2, torch.get_device_module(device_type).device_count())
 
-    # This test is CUDA-specific because it relies on torch.cuda._sleep.
     @skip_if_lt_x_gpu(2)
-    @unittest.skipIf(not TEST_CUDA, "all-reduce hook sync test is CUDA-only")
+    @unittest.skipIf(not hasattr(device_module, "_sleep"), "requires device sleep")
     def test_all_reduce_hook_buffer_lifetime_mixed_dtype(self):
         # Without native HSDP, the all-reduce hook and the cast to orig_dtype
         # read the RS output on the hook stream. If nothing holds it past the
@@ -1162,7 +1161,7 @@ class TestFullyShardAllReduceHookSyncCorrectness(FSDPTestContinuous):
         ref_grads = [param.grad.to_local().clone() for param in model.parameters()]
         model.zero_grad()
 
-        sleep_cycles = int(50 * get_cycles_per_ms())
+        sleep_cycles = int(50 * get_cycles_per_ms(device_type.type))
 
         def slow_hook(output: torch.Tensor) -> None:
             torch.get_device_module(device_type)._sleep(sleep_cycles)
