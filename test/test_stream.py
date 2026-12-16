@@ -55,9 +55,7 @@ class TestStream(TestCase):
         m = torch.get_device_module(self.device_type)
         if stream == "default":
             if self.device_type == "xpu":
-                self.skipTest(
-                    "https://github.com/intel/torch-xpu-ops/issues/XXXX_STRM_DEFSTRM"
-                )
+                self.skipTest("https://github.com/intel/torch-xpu-ops/issues/XXXX_DFST")
             return m.default_stream()
         elif stream == "user":
             return m.Stream()
