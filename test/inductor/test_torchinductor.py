@@ -16772,6 +16772,7 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
                 self.assertEqual(have_block_ptr, use_block_ptr)
 
     @requires_gpu()
+    # XPU: no fused mem-eff kernel (math fallback): https://github.com/intel/torch-xpu-ops/issues/6282
     @unittest.skipIf(
         not PLATFORM_SUPPORTS_MEM_EFF_ATTENTION,
         "Does not support mem_eff_attention",
@@ -16817,6 +16818,7 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
         )
 
     @requires_gpu()
+    # XPU: no fused mem-eff kernel (math fallback): https://github.com/intel/torch-xpu-ops/issues/6282
     @unittest.skipIf(
         not PLATFORM_SUPPORTS_MEM_EFF_ATTENTION,
         "Does not support mem_eff_attention",
@@ -17465,6 +17467,7 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
 
     @skip_if_device(lambda device: device == "cpu", f"requires {GPU_TYPE}")
     @xfail_if_mps_unimplemented
+    # XPU: no fused mem-eff kernel (math fallback): https://github.com/intel/torch-xpu-ops/issues/6282
     @unittest.skipIf(
         not PLATFORM_SUPPORTS_MEM_EFF_ATTENTION, "Some archs don't support mem eff SDPA"
     )
