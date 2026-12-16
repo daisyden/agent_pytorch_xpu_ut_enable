@@ -26,7 +26,7 @@ from torch.testing._internal.common_utils import (
     skipIfTorchDynamo, HardwareClassification,
     IS_WINDOWS, isRocmArchAnyOf, MI450_ARCH)
 from torch.testing._internal.common_device_type import (
-    OpDTypes, expectedFailureMeta, instantiate_device_type_tests, dtypes, dtypesIfCUDA,
+    OpDTypes, expectedFailureMeta, expectedFailureXPU, instantiate_device_type_tests, dtypes, dtypesIfCUDA,
     dtypesIfCPU, dtypesIfXPU, onlyAccelerator, largeMPSBufferTest, largeTensorTest, ops,
     precisionOverride)
 from torch.testing._internal.common_methods_invocations import (
@@ -3939,6 +3939,7 @@ class TestReductionsCudaOnly(TestCase):
                 self.assertEqual(op(special.to(device), -1), op(special, -1), atol=0, rtol=0)
 
     # CUDA median with dim returns the first occurrence of the median value
+    @expectedFailureXPU  # https://github.com/intel/torch-xpu-ops/issues/5612
     @dtypes(torch.int8, torch.int32, torch.half, torch.float)
     def test_median_dim_index_is_first_occurrence(self, device, dtype):
         for size in [(7, 1100), (5, 19999)]:
@@ -4586,7 +4587,7 @@ as the input tensor excluding its innermost dimension'):
             torch.histogram(values, 2, range=(1., 0.))
 
 instantiate_device_type_tests(TestReductionsDevice, globals(), allow_xpu=True, allow_mps=True)
-instantiate_device_type_tests(TestReductionsCudaOnly, globals(), only_for="cuda")
+instantiate_device_type_tests(TestReductionsCudaOnly, globals(), only_for=("cuda", "xpu"), allow_xpu=True)
 instantiate_device_type_tests(TestReductionsCpuOnly, globals(), only_for="cpu")
 
 if __name__ == '__main__':
