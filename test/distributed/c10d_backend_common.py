@@ -199,7 +199,8 @@ C10D_BACKENDS: tuple[BackendConfig, ...] = (
             "gather_single": "https://github.com/intel/torch-xpu-ops/issues/5385",
             "nan_check_hook": "https://github.com/intel/torch-xpu-ops/issues/6144",
             "split_group": "https://github.com/intel/torch-xpu-ops/issues/5385",
-            "work results": "https://github.com/intel/torch-xpu-ops/issues/5409",
+            "work results": "https://github.com/intel/torch-xpu-ops/issues/XXXX_XCCL_FUTRES",
+            "aliased_all_gather_future": "https://github.com/intel/torch-xpu-ops/issues/XXXX_XCCL_AGALIAS",
         },
         float8_dtypes=FLOAT8_DTYPES,
         premul_sum_dtypes=(

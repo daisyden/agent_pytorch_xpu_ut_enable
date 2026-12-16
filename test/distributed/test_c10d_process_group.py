@@ -162,19 +162,20 @@ class AbstractProcessGroupTest(C10dBackendTestContinuous):
             store.set(key, "1")
 
     def test_work_get_future_does_not_block_current_stream(self):
-        if self.device_type != "cuda":
-            self.skipTest(f"{self.backend_name} does not use CUDA")
+        if self.device_type == "cpu":
+            self.skipTest(f"{self.backend_name} does not use an accelerator")
+        device_module = torch.get_device_module(self.device_type)
         tensor = torch.full((4,), float(self.rank + 1), device=self.device)
         dist.all_reduce(torch.ones(1, device=self.device))
-        torch.cuda.synchronize()
-        side = torch.cuda.Stream()
+        device_module.synchronize()
+        side = device_module.Stream()
         with self._hold_peers("get_future"):
-            with torch.cuda.stream(side):
+            with device_module.stream(side):
                 work = dist.all_reduce(tensor, async_op=True)
 
             future = work.get_future()
 
-            idle = torch.cuda.current_stream().query()
+            idle = device_module.current_stream().query()
         result = future.then(lambda fut: fut.value()[0].clone()).wait()
         idle = torch.tensor(idle, device=self.device)
         dist.broadcast(idle, src=0)
@@ -183,14 +184,15 @@ class AbstractProcessGroupTest(C10dBackendTestContinuous):
         self.assertEqual(result, expected)
 
     def test_work_block_current_stream_is_stream_ordered(self):
-        if self.device_type != "cuda":
-            self.skipTest(f"{self.backend_name} does not use CUDA")
+        if self.device_type == "cpu":
+            self.skipTest(f"{self.backend_name} does not use an accelerator")
+        device_module = torch.get_device_module(self.device_type)
         tensor = torch.full((4,), float(self.rank + 1), device=self.device)
         dist.all_reduce(torch.ones(1, device=self.device))
-        torch.cuda.synchronize()
-        side = torch.cuda.Stream()
+        device_module.synchronize()
+        side = device_module.Stream()
         with self._hold_peers("block_current_stream"):
-            with torch.cuda.stream(side):
+            with device_module.stream(side):
                 work = dist.all_reduce(tensor, async_op=True)
 
             work.block_current_stream()
@@ -201,16 +203,19 @@ class AbstractProcessGroupTest(C10dBackendTestContinuous):
         self.assertEqual(result, expected)
 
     def test_aliased_all_gather_future_is_stream_ordered(self):
-        if self.device_type != "cuda":
-            self.skipTest(f"{self.backend_name} does not use CUDA")
+        if self.device_type == "cpu":
+            self.skipTest(f"{self.backend_name} does not use an accelerator")
+        if "aliased_all_gather_future" in self.gap_issues:
+            skip_unsupported(self, "aliased_all_gather_future")
+        device_module = torch.get_device_module(self.device_type)
         # Large enough that a read racing the copy-back sees stale rows.
         tensor = torch.full((1 << 22,), float(self.rank + 1), device=self.device)
         output = torch.full_like(tensor, -1.0)
         dist.all_gather([torch.empty_like(tensor)] * self.world_size, tensor)
-        torch.cuda.synchronize()
-        side = torch.cuda.Stream()
+        device_module.synchronize()
+        side = device_module.Stream()
         with self._hold_peers("aliased_all_gather"):
-            with torch.cuda.stream(side):
+            with device_module.stream(side):
                 work = dist.all_gather(
                     [output] * self.world_size, tensor, async_op=True
                 )
