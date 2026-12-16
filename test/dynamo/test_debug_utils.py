@@ -1884,7 +1884,7 @@ instantiate_device_type_tests(
 
 
 class TestStorageManifestDevice(TestCase):
-    hw_classification = HardwareClassification.CUDA
+    hw_classification = HardwareClassification.ACCELERATOR
 
     @parametrize("compression", [None, "zstd"])
     def test_cpu_storage_replays_on_cuda(self, device, compression):
@@ -1934,7 +1934,9 @@ class TestStorageManifestDevice(TestCase):
         self.assertEqual(loaded_view.cpu(), view + 3)
 
 
-instantiate_device_type_tests(TestStorageManifestDevice, globals(), only_for=("cuda",))
+instantiate_device_type_tests(
+    TestStorageManifestDevice, globals(), only_for=("cuda", "xpu"), allow_xpu=True
+)
 
 
 if __name__ == "__main__":
