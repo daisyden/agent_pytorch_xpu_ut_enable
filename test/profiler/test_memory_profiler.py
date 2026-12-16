@@ -9,7 +9,10 @@ from collections.abc import Callable, Iterator
 import torch
 from torch._C._profiler import _EventType, _TensorMetadata
 from torch.profiler import _memory_profiler, _utils
-from torch.testing._internal.common_device_type import instantiate_device_type_tests
+from torch.testing._internal.common_device_type import (
+    expectedFailureXPU,
+    instantiate_device_type_tests,
+)
 from torch.testing._internal.common_utils import (
     HardwareClassification,
     IS_MACOS,
@@ -1312,6 +1315,7 @@ class TestMemoryProfilerE2EDeviceType(TestCase):
         # Rely on internal asserts
         _ = memory_profile.timeline
 
+    @expectedFailureXPU  # https://github.com/intel/torch-xpu-ops/issues/XXXX_MEMPROF_GRAD
     def test_parameters_and_gradients(self, device):
         model = torch.nn.Sequential(
             torch.nn.Linear(2, 2), ScaleLayer(), torch.nn.Linear(2, 1), ScaleLayer()
@@ -1349,6 +1353,7 @@ class TestMemoryProfilerE2EDeviceType(TestCase):
         # the python tracer.
         self._run_and_check_parameters_and_gradients(inner_fn=fwd_only, model=model)
 
+    @expectedFailureXPU  # https://github.com/intel/torch-xpu-ops/issues/XXXX_MEMPROF_GRAD
     def test_parameters_and_gradients_set_to_none(self, device):
         model = torch.nn.Sequential(torch.nn.Linear(2, 2), torch.nn.Linear(2, 1)).to(
             device
@@ -1466,6 +1471,7 @@ class TestMemoryProfilerE2EDeviceType(TestCase):
             check(x)
             check(targets)
 
+    @expectedFailureXPU  # https://github.com/intel/torch-xpu-ops/issues/XXXX_MEMPROF_GRAD
     def test_lazily_initialized(self, device) -> None:
         model = torch.nn.Sequential(
             torch.nn.Linear(2, 2),
@@ -1489,6 +1495,7 @@ class TestMemoryProfilerE2EDeviceType(TestCase):
         self._run_and_check_parameters_and_gradients(inner_fn=inner_fn, model=model)
         self.assertEqual(len(list(model.parameters())), 6)
 
+    @expectedFailureXPU  # https://github.com/intel/torch-xpu-ops/issues/XXXX_MEMPROF_GRAD
     def test_manual_optimizer_step(self, device) -> None:
         model = torch.nn.Sequential(torch.nn.Linear(2, 2), torch.nn.Linear(2, 1)).to(
             device
@@ -1570,8 +1577,10 @@ class TestMemoryProfilerTimeline(TestCase):
             )
 
 
-instantiate_device_type_tests(TestIdentifyGradients, globals())
-instantiate_device_type_tests(TestMemoryProfilerE2EDeviceType, globals())
+instantiate_device_type_tests(TestIdentifyGradients, globals(), allow_xpu=True)
+instantiate_device_type_tests(
+    TestMemoryProfilerE2EDeviceType, globals(), allow_xpu=True
+)
 instantiate_device_type_tests(TestMemoryProfilerTimeline, globals(), allow_xpu=True)
 
 if __name__ == "__main__":
