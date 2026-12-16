@@ -14926,7 +14926,7 @@ class TestAutogradDeviceType(TestCase):
         result = checkpoint(lambda x, mask: x * 2, x, block_mask, use_reentrant=False)
         self.assertEqual(result, x * 2)
 
-    @skipXPUIf(True, "torch._C._scatter Not implemented on XPU, issue #143239")
+    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/2536")
     @onlyAccelerator
     def test_checkpointing_without_reentrant_dataparallel(self, device):
         """
@@ -15768,17 +15768,19 @@ def _set_device_index(target_device):
 
 
 def _sleep_if_cuda(cycles):
-    if "cuda" == torch.accelerator.current_accelerator().type:
-        return torch.cuda._sleep(cycles)
+    acc = torch.accelerator.current_accelerator().type
+    if hasattr(torch.get_device_module(acc), "_sleep"):
+        return torch.get_device_module(acc)._sleep(cycles)
     else:
-        # Update this if non-cuda accelerators support something like sleep
+        # Update this if other accelerators support something like sleep
         return
 
 
 # Calibration synchronizes the device, so run it before building the graph.
 def _get_sleep_cycles(milliseconds):
-    if "cuda" == torch.accelerator.current_accelerator().type:
-        return int(milliseconds * get_cycles_per_ms())
+    acc = torch.accelerator.current_accelerator().type
+    if hasattr(torch.get_device_module(acc), "_sleep"):
+        return int(milliseconds * get_cycles_per_ms(acc))
     else:
         return 0
 
@@ -16164,6 +16166,9 @@ class TestAutogradStreamSynchronizationCudaOnly(_TestAutogradStreamSynchronizati
 
     # This test may spuriously fail on non-cuda accelerators (since we won't
     # be calling sleep)
+    @skipXPUIf(
+        True, "https://github.com/intel/torch-xpu-ops/issues/XXXX_XPU_DEFAULT_STREAM"
+    )
     @skipCUDANonDefaultStreamIf(True)
     def test_side_stream_backward_overlap(self, device):
         delay_cycles = _get_sleep_cycles(500)
@@ -16618,7 +16623,7 @@ class TestMultithreadAutograd(TestCase):
 class TestMultithreadAutogradDevice(TestCase):
     hw_classification = HardwareClassification.ACCELERATOR
 
-    @skipXPUIf(True, "torch._C._scatter Not implemented on XPU, issue #143239")
+    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/2536")
     def test_dataparallel_saved_tensors_hooks(self, device):
         def pack(x):
             warnings.warn("pack")
@@ -19560,7 +19565,10 @@ instantiate_device_type_tests(TestSACAmbientSavedTensorsHooksDeviceType, globals
 instantiate_device_type_tests(TestAutogradMultipleDispatch, globals(), allow_xpu=True)
 instantiate_device_type_tests(TestAutogradStreamSynchronization, globals())
 instantiate_device_type_tests(
-    TestAutogradStreamSynchronizationCudaOnly, globals(), only_for="cuda"
+    TestAutogradStreamSynchronizationCudaOnly,
+    globals(),
+    only_for=("cuda", "xpu"),
+    allow_xpu=True,
 )
 instantiate_device_type_tests(
     TestSelectiveActivationCheckpointCudaOnly, globals(), only_for="cuda"
@@ -19569,7 +19577,9 @@ instantiate_device_type_tests(TestInputGradBuffers, globals())
 instantiate_device_type_tests(
     TestAutogradThreadShutdown, globals(), allow_mps=True, allow_xpu=True
 )
-instantiate_device_type_tests(TestDisallowImplicitGradAccumulation, globals())
+instantiate_device_type_tests(
+    TestDisallowImplicitGradAccumulation, globals(), allow_xpu=True
+)
 
 instantiate_parametrized_tests(TestAutograd)
 instantiate_parametrized_tests(TestNestedCheckpoint)
