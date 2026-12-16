@@ -412,7 +412,7 @@ class TestSWAUtils(TestCase):
         self.assertTrue(cnn.training)
 
 
-instantiate_device_type_tests(TestSWAUtils, globals(), allow_mps=True)
+instantiate_device_type_tests(TestSWAUtils, globals(), allow_mps=True, allow_xpu=True)
 
 
 if __name__ == "__main__":
