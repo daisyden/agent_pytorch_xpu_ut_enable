@@ -2110,6 +2110,41 @@ class TestForeachDevice(TestCase):
                 )
                 self.assertEqual(hook_buffer, list(reversed(range(len(inputs)))))
 
+    @onlyAccelerator
+    @ops(
+        filter(lambda op: op.name == "_foreach_sub", foreach_binary_op_db),
+        dtypes=(torch.float32, torch.float16, torch.bfloat16),
+    )
+    @parametrize("inplace", [False, True])
+    @parametrize("alpha", [0, -(2**63), 2**64 - 1])
+    def test_binary_op_list_mixed_dtype_integer_alpha(
+        self, device, dtype, op, inplace, alpha
+    ):
+        foreach_op = op.inplace_variant if inplace else op.method_variant
+        ref_op = op.ref_inplace if inplace else op.ref
+        for other_dtype in (torch.float32, torch.float16, torch.bfloat16):
+            if other_dtype == dtype:
+                continue
+            xs = [torch.full((17,), -0.0, device=device, dtype=dtype) for _ in range(2)]
+            ys = [torch.ones_like(x, dtype=other_dtype) for x in xs]
+            ref = [ref_op(x.clone(), y, alpha=float(alpha)) for x, y in zip(xs, ys)]
+            tensor = [ref_op(x.clone(), y, alpha=alpha) for x, y in zip(xs, ys)]
+            actual = ForeachFuncWrapper(foreach_op)(
+                (xs, ys),
+                device=device,
+                expect_fastpath=torch.float32 in (dtype, other_dtype),
+                alpha=alpha,
+            )
+            int_dtype = torch.int32 if ref[0].dtype == torch.float32 else torch.int16
+            self.assertEqual(
+                [x.view(int_dtype) for x in actual],
+                [x.view(int_dtype) for x in ref],
+            )
+            self.assertEqual(
+                [x.view(int_dtype) for x in tensor],
+                [x.view(int_dtype) for x in ref],
+            )
+
 
 # TODO(crcrpar): Hide this inside torch/testing/_internal.
 # would end up adding another layer to `foreach_inputs_sample_func.__call__`
@@ -2168,47 +2203,6 @@ def check_autodiff_sample(op, sample, dtype, is_inplace):
 
 
 instantiate_device_type_tests(TestForeachDevice, globals(), allow_xpu=True)
-
-
-class TestForeachMixedDtypeCUDA(TestCase):
-    hw_classification = HardwareClassification.CUDA
-
-    @ops(
-        filter(lambda op: op.name == "_foreach_sub", foreach_binary_op_db),
-        dtypes=(torch.float32, torch.float16, torch.bfloat16),
-    )
-    @parametrize("inplace", [False, True])
-    @parametrize("alpha", [0, -(2**63), 2**64 - 1])
-    def test_binary_op_list_mixed_dtype_integer_alpha(
-        self, device, dtype, op, inplace, alpha
-    ):
-        foreach_op = op.inplace_variant if inplace else op.method_variant
-        ref_op = op.ref_inplace if inplace else op.ref
-        for other_dtype in (torch.float32, torch.float16, torch.bfloat16):
-            if other_dtype == dtype:
-                continue
-            xs = [torch.full((17,), -0.0, device=device, dtype=dtype) for _ in range(2)]
-            ys = [torch.ones_like(x, dtype=other_dtype) for x in xs]
-            ref = [ref_op(x.clone(), y, alpha=float(alpha)) for x, y in zip(xs, ys)]
-            tensor = [ref_op(x.clone(), y, alpha=alpha) for x, y in zip(xs, ys)]
-            actual = ForeachFuncWrapper(foreach_op)(
-                (xs, ys),
-                device=device,
-                expect_fastpath=torch.float32 in (dtype, other_dtype),
-                alpha=alpha,
-            )
-            int_dtype = torch.int32 if ref[0].dtype == torch.float32 else torch.int16
-            self.assertEqual(
-                [x.view(int_dtype) for x in actual],
-                [x.view(int_dtype) for x in ref],
-            )
-            self.assertEqual(
-                [x.view(int_dtype) for x in tensor],
-                [x.view(int_dtype) for x in ref],
-            )
-
-
-instantiate_device_type_tests(TestForeachMixedDtypeCUDA, globals(), only_for="cuda")
 
 
 # Whether multi_tensor_apply splits a list depends on the GPU's SM count and
