@@ -29,7 +29,10 @@ from torch.testing._internal.common_utils import (
     instantiate_parametrized_tests,
     parametrize,
 )
-from torch.testing._internal.triton_utils import requires_cuda_and_triton
+from torch.testing._internal.triton_utils import (
+    requires_cuda_and_triton,
+    requires_gpu_and_triton,
+)
 
 
 device_type = acc.type if (acc := torch.accelerator.current_accelerator()) else "cpu"
@@ -2467,19 +2470,23 @@ class CUDACtxManagerTests(torch._dynamo.test_case.TestCase):
     def test_cuda_use_mem_pool_context_manager(self):
         self._check_cuda_use_mem_pool(backend="eager")
 
-    @unittest.skipIf(not torch.cuda.is_available(), "requires cuda")
+    @unittest.skipIf(not torch.accelerator.is_available(), "requires an accelerator")
+    @unittest.skipIf(
+        torch.xpu.is_available(), "https://github.com/intel/torch-xpu-ops/issues/6376"
+    )
     def test_cuda_use_mem_pool_decorator(self):
-        torch.cuda.empty_cache()
-        pool = torch.cuda.MemPool()
+        device_mod = torch.get_device_module(device_type)
+        torch.accelerator.empty_cache()
+        pool = device_mod.MemPool()
 
-        @torch.cuda.use_mem_pool(pool)
+        @device_mod.use_mem_pool(pool)
         def alloc():
-            return torch.ones(16, device="cuda") + 1
+            return torch.ones(16, device=device_type) + 1
 
         res = torch.compile(lambda: alloc(), backend="eager", fullgraph=True)()
-        torch.cuda.synchronize()
-        self.assertEqual(res, torch.full((16,), 2.0, device="cuda"))
-        self.assertGreater(len(torch.cuda.memory.memory_snapshot(pool.id)), 0)
+        torch.accelerator.synchronize()
+        self.assertEqual(res, torch.full((16,), 2.0, device=device_type))
+        self.assertGreater(len(device_mod.memory.memory_snapshot(pool.id)), 0)
         self.assertEqual(pool.use_count(), 1)
 
     @unittest.skipIf(not torch.cuda.is_available(), "requires cuda")
@@ -2669,27 +2676,31 @@ class CUDACtxManagerTests(torch._dynamo.test_case.TestCase):
         self.assertGreater(len(torch.cuda.memory.memory_snapshot(pool.id)), 0)
         self.assertEqual(pool.use_count(), 1)
 
-    @requires_cuda_and_triton
+    @requires_gpu_and_triton
+    @unittest.skipIf(
+        torch.xpu.is_available(), "https://github.com/intel/torch-xpu-ops/issues/6376"
+    )
     def test_cuda_use_mem_pool_stream_order_inductor(self):
         from torch._inductor.utils import run_and_get_code
 
-        torch.cuda.empty_cache()
+        device_mod = torch.get_device_module(device_type)
+        torch.accelerator.empty_cache()
 
         def pool_outer(pool, stream, inp):
-            with torch.cuda.use_mem_pool(pool):
-                with torch.cuda.stream(stream):
+            with device_mod.use_mem_pool(pool):
+                with device_mod.stream(stream):
                     return inp + 1
 
         def stream_outer(pool, stream, inp):
-            with torch.cuda.stream(stream):
-                with torch.cuda.use_mem_pool(pool):
+            with device_mod.stream(stream):
+                with device_mod.use_mem_pool(pool):
                     return inp + 2
 
-        inp = torch.ones(16, device="cuda")
-        stream = torch.cuda.Stream()
+        inp = torch.ones(16, device=device_type)
+        stream = device_mod.Stream()
         for fn in (pool_outer, stream_outer):
             with self.subTest(fn=fn.__name__):
-                pool = torch.cuda.MemPool()
+                pool = device_mod.MemPool()
                 expected = fn(pool, stream, inp)
                 actual, source_codes = run_and_get_code(
                     torch.compile(fn, backend="inductor", fullgraph=True),
@@ -2697,16 +2708,16 @@ class CUDACtxManagerTests(torch._dynamo.test_case.TestCase):
                     stream,
                     inp,
                 )
-                torch.cuda.synchronize()
+                torch.accelerator.synchronize()
                 self.assertEqual(actual, expected)
-                self.assertGreater(len(torch.cuda.memory.memory_snapshot(pool.id)), 0)
+                self.assertGreater(len(device_mod.memory.memory_snapshot(pool.id)), 0)
                 self.assertEqual(pool.use_count(), 1)
 
                 source = "\n".join(source_codes)
                 # The compiled wrapper deliberately normalizes to pool-outer,
                 # stream-inner ordering so allocators with set_context/pop_context
                 # side effects see a consistent pool lifetime.
-                mempool_enter = source.index("with torch.cuda.use_mem_pool(")
+                mempool_enter = source.index(f"with torch.{device_type}.use_mem_pool(")
                 stream_enter = source.index("with stream")
                 self.assertLess(mempool_enter, stream_enter)
 
