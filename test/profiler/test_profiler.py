@@ -57,6 +57,7 @@ from torch.testing._internal.common_cuda import TEST_MULTIGPU
 from torch.testing._internal.common_device_type import (
     instantiate_device_type_tests,
     onlyAccelerator,
+    skipXPUIf,
 )
 from torch.testing._internal.common_utils import (
     HardwareClassification,
@@ -136,34 +137,6 @@ class TestProfilerCUDA(TestCase):
             profiler_stats.function_events_build_tree_call_duration_us, 0
         )
 
-    @skipIfRocm(msg="https://github.com/pytorch/pytorch/issues/78457")
-    def test_mem_leak(self):
-        """Checks that there's no memory leak when using profiler with CUDA"""
-        t = torch.rand(1, 1).cuda()
-        p = psutil.Process()
-        last_rss = collections.deque(maxlen=5)
-        for _ in range(10):
-            with _profile(use_device="cuda"):
-                for _ in range(1024):
-                    t = torch.mm(t, t)
-
-            gc.collect()
-            torch.cuda.empty_cache()
-            last_rss.append(p.memory_info().rss)
-
-        # with CUDA events leaking the increase in memory was ~7 MB between
-        # profiler invocations above
-        is_increasing = all(
-            last_rss[idx] > last_rss[idx - 1] for idx in range(1, len(last_rss))
-        )
-        max_diff = -1
-        for idx in range(1, len(last_rss)):
-            max_diff = max(max_diff, last_rss[idx] - last_rss[idx - 1])
-        self.assertTrue(
-            not (is_increasing and max_diff > 100 * 1024),
-            msg=lambda msg: f"{msg}\nmemory usage is increasing, {str(last_rss)}",
-        )
-
     def test_custom_module_input_op_ids(self):
         class MyFunc(torch.autograd.Function):
             @staticmethod
@@ -188,51 +161,6 @@ class TestProfilerCUDA(TestCase):
             s = custom_layer(z)
             q = s.sum()
             q.backward()
-
-    def test_cudagraph_profiling_workaround(self):
-        import subprocess
-
-        # repro taken from #75504
-        # Launch in a separate process to catch hanging/illegal memory errors
-        # and to make sure CUPTI isn't already initialized.
-        p = subprocess.check_call(
-            [
-                sys.executable,
-                "-c",
-                """
-import os
-import torch
-from torch.profiler import DeviceType, ProfilerActivity, profile
-
-def add_one(in_: torch.Tensor):
-    return in_ + 1
-
-sample_arg = torch.zeros(10, device="cuda").requires_grad_(True)
-
-# add this before cuda graphs are created
-torch.profiler._utils._init_for_cuda_graphs()
-
-add_one_graphed = torch.cuda.graphs.make_graphed_callables(add_one, sample_args=(sample_arg,))
-zeros = torch.zeros(10, device="cuda")
-out = add_one_graphed(zeros)
-if out[0] != 1:
-    raise AssertionError(f"Expected out[0] == 1, got {out[0]}")
-
-with profile(activities=[ProfilerActivity.CPU]):
-    add_one_graphed(zeros)
-
-with profile(activities=[ProfilerActivity.CUDA]) as prof:
-    add_one_graphed(zeros)
-    torch.cuda.synchronize()
-if not any(e.device_type == DeviceType.CUDA for e in prof.events()):
-    raise AssertionError("Expected device events from the graphed callable")
-""",
-            ],
-            text=True,
-            timeout=60,
-        )
-
-        # ^ this will throw an exception if the script fails.
 
     @unittest.skipIf(not kineto_available(), "Kineto is required")
     @unittest.skipIf(not TEST_MULTIGPU, "Multiple GPUs needed")
@@ -269,47 +197,6 @@ if not any(e.device_type == DeviceType.CUDA for e in prof.events()):
 
         self.assertTrue(found_cuda)
         self._check_stats(prof._stats())
-
-    @unittest.skipIf(
-        IS_JETSON, "Jetson has a guard against OOM since host and gpu memory are shared"
-    )
-    def test_oom_tracing(self):
-        def run_profiler(tensor_creation_fn):
-            with _profile(profile_memory=True, record_shapes=True) as prof:
-                with self.assertRaisesRegex(RuntimeError, ".*[tT]ried to allocate.*"):
-                    x = tensor_creation_fn()
-                return prof
-
-        def create_cuda_tensor_oom():
-            device = torch.device("cuda:0")
-            return torch.empty(
-                1024, 1024, 1024, 1024, dtype=torch.float32, device=device
-            )
-
-        def check_trace(fname):
-            prof.export_chrome_trace(fname)
-            with open(fname) as f:
-                trace = json.load(f)
-                self.assertTrue("traceEvents" in trace)
-                events = trace["traceEvents"]
-                found_out_of_memory_events = False
-                for evt in events:
-                    self.assertTrue("name" in evt)
-                    if evt["name"] == "[OutOfMemory]":
-                        found_out_of_memory_events = True
-                        self.assertTrue("args" in evt)
-                        self.assertTrue("Device Type" in evt["args"])
-                        self.assertTrue("Device Id" in evt["args"])
-                        self.assertTrue("Bytes" in evt["args"])
-
-                        # Memory should be an instantaneous event.
-                        self.assertTrue("dur" not in evt["args"])
-                        self.assertTrue("cat" not in evt["args"])
-                self.assertTrue(found_out_of_memory_events)
-
-        with TemporaryFileName(mode="w+") as fname:
-            prof = run_profiler(create_cuda_tensor_oom)
-            check_trace(fname)
 
     @unittest.skipIf(not kineto_available(), "Kineto is required")
     def test_profiler_cuda_sync_events(self):
@@ -471,17 +358,6 @@ if not any(e.device_type == DeviceType.CUDA for e in prof.events()):
                 x = torch.randn(10, 10).to("cuda")
                 y = torch.mm(x, x)
         self.assertGreater(len(p.events()), 0)
-
-    @unittest.skipIf(not kineto_available(), "Kineto is required")
-    def test_toggle_cpu_without_cpu_is_noop(self):
-        # Turning CPU back on in a session without CPU collection used to crash.
-        with torch.autograd.profiler.profile(
-            use_cpu=False, use_device="cuda", use_kineto=True
-        ) as p:
-            p.toggle_collection_dynamic(False, [ProfilerActivity.CPU])
-            p.toggle_collection_dynamic(True, [ProfilerActivity.CPU])
-            torch.ones(1, device="cuda").add_(1)
-        self.assertFalse(any(e.name.startswith("aten::") for e in p.function_events))
 
     @unittest.skipIf(TEST_WITH_ROCM, "not supported on ROCm")
     @unittest.skipIf(not kineto_available(), "Kineto is required")
@@ -3595,6 +3471,148 @@ with open(sys.argv[1], "w") as f:
         self.assertEqual(scope_count, 4)
         self.assertGreater(raw_device_us, 0, "Expected real device activity")
         self.assertEqual(benchmark_device_us, raw_device_us, atol=1e-6, rtol=0)
+
+    @skipIfRocm(msg="https://github.com/pytorch/pytorch/issues/78457")
+    @onlyAccelerator
+    @skipXPUIf(True, "https://github.com/intel/torch-xpu-ops/issues/XXXX_LEGACYPROF")
+    @unittest.skipIf(not HAS_PSUTIL, "Requires psutil to run")
+    @unittest.skipIf(IS_WINDOWS, "Test is flaky on Windows")
+    def test_mem_leak(self, device):
+        """Checks that there's no memory leak when using profiler with an accelerator"""
+        t = torch.rand(1, 1).to(device)
+        p = psutil.Process()
+        last_rss = collections.deque(maxlen=5)
+        for _ in range(10):
+            with _profile(use_device=device.split(":")[0]):
+                for _ in range(1024):
+                    t = torch.mm(t, t)
+
+            gc.collect()
+            torch.accelerator.empty_cache()
+            last_rss.append(p.memory_info().rss)
+
+        # with device events leaking the increase in memory was ~7 MB between
+        # profiler invocations above
+        is_increasing = all(
+            last_rss[idx] > last_rss[idx - 1] for idx in range(1, len(last_rss))
+        )
+        max_diff = -1
+        for idx in range(1, len(last_rss)):
+            max_diff = max(max_diff, last_rss[idx] - last_rss[idx - 1])
+        self.assertTrue(
+            not (is_increasing and max_diff > 100 * 1024),
+            msg=lambda msg: f"{msg}\nmemory usage is increasing, {str(last_rss)}",
+        )
+
+    @onlyAccelerator
+    @unittest.skipIf(IS_WINDOWS, "Test is flaky on Windows")
+    def test_cudagraph_profiling_workaround(self, device):
+        import subprocess
+
+        # repro taken from #75504
+        # Launch in a separate process to catch hanging/illegal memory errors
+        # and to make sure CUPTI isn't already initialized.
+        p = subprocess.check_call(
+            [
+                sys.executable,
+                "-c",
+                """
+import os
+import sys
+import torch
+from torch.profiler import DeviceType, ProfilerActivity, profile
+
+device = sys.argv[1]
+device_type = device.split(":")[0]
+device_mod = torch.get_device_module(device_type)
+activity = getattr(ProfilerActivity, device_type.upper())
+event_device_type = getattr(DeviceType, device_type.upper())
+
+def add_one(in_: torch.Tensor):
+    return in_ + 1
+
+sample_arg = torch.zeros(10, device=device).requires_grad_(True)
+
+# add this before device graphs are created
+torch.profiler._utils._init_for_cuda_graphs()
+
+add_one_graphed = device_mod.make_graphed_callables(add_one, sample_args=(sample_arg,))
+zeros = torch.zeros(10, device=device)
+out = add_one_graphed(zeros)
+if out[0] != 1:
+    raise AssertionError(f"Expected out[0] == 1, got {out[0]}")
+
+with profile(activities=[ProfilerActivity.CPU]):
+    add_one_graphed(zeros)
+
+with profile(activities=[activity]) as prof:
+    add_one_graphed(zeros)
+    torch.accelerator.synchronize()
+if not any(e.device_type == event_device_type for e in prof.events()):
+    raise AssertionError("Expected device events from the graphed callable")
+""",
+                device,
+            ],
+            text=True,
+            timeout=60,
+        )
+
+        # ^ this will throw an exception if the script fails.
+
+    @unittest.skipIf(
+        IS_JETSON, "Jetson has a guard against OOM since host and gpu memory are shared"
+    )
+    @onlyAccelerator
+    @unittest.skipIf(IS_WINDOWS, "Test is flaky on Windows")
+    def test_oom_tracing(self, device):
+        def run_profiler(tensor_creation_fn):
+            with _profile(profile_memory=True, record_shapes=True) as prof:
+                with self.assertRaisesRegex(RuntimeError, ".*[tT]ried to allocate.*"):
+                    x = tensor_creation_fn()
+                return prof
+
+        def create_device_tensor_oom():
+            return torch.empty(
+                1024, 1024, 1024, 1024, dtype=torch.float32, device=device
+            )
+
+        def check_trace(fname):
+            prof.export_chrome_trace(fname)
+            with open(fname) as f:
+                trace = json.load(f)
+                self.assertTrue("traceEvents" in trace)
+                events = trace["traceEvents"]
+                found_out_of_memory_events = False
+                for evt in events:
+                    self.assertTrue("name" in evt)
+                    if evt["name"] == "[OutOfMemory]":
+                        found_out_of_memory_events = True
+                        self.assertTrue("args" in evt)
+                        self.assertTrue("Device Type" in evt["args"])
+                        self.assertTrue("Device Id" in evt["args"])
+                        self.assertTrue("Bytes" in evt["args"])
+
+                        # Memory should be an instantaneous event.
+                        self.assertTrue("dur" not in evt["args"])
+                        self.assertTrue("cat" not in evt["args"])
+                self.assertTrue(found_out_of_memory_events)
+
+        with TemporaryFileName(mode="w+") as fname:
+            prof = run_profiler(create_device_tensor_oom)
+            check_trace(fname)
+
+    @unittest.skipIf(not kineto_available(), "Kineto is required")
+    @onlyAccelerator
+    @unittest.skipIf(IS_WINDOWS, "Test is flaky on Windows")
+    def test_toggle_cpu_without_cpu_is_noop(self, device):
+        # Turning CPU back on in a session without CPU collection used to crash.
+        with torch.autograd.profiler.profile(
+            use_cpu=False, use_device=device.split(":")[0], use_kineto=True
+        ) as p:
+            p.toggle_collection_dynamic(False, [ProfilerActivity.CPU])
+            p.toggle_collection_dynamic(True, [ProfilerActivity.CPU])
+            torch.ones(1, device=device).add_(1)
+        self.assertFalse(any(e.name.startswith("aten::") for e in p.function_events))
 
 
 instantiate_device_type_tests(TestProfilerDevice, globals(), allow_xpu=True)
