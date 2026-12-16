@@ -110,6 +110,7 @@ from torch.testing._internal.common_utils import (
     run_tests,
     skip_but_pass_in_sandcastle_if,
     skipIfTorchInductor,
+    skipIfXpu,
     TEST_WITH_ROCM,
     TestCase,
 )
@@ -4128,6 +4129,7 @@ class TestFullyShardReduceOpWorldSize1(FSDPTestContinuous):
     def world_size(self) -> int:
         return 1
 
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/6285")
     @parametrize("divide_factor", [None, 1.0, 2.0])
     def test_singleton_reduce_reuses_input(self, divide_factor):
         ops = []
