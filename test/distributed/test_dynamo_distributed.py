@@ -1828,7 +1828,6 @@ class TestMultiProc(DynamoDistributedMultiProcTestCase):
             pg = dist.distributed_c10d.GroupMember.NON_GROUP_MEMBER
             self.assertEqual(f(x), x + 1)
 
-    @skipIfXpu  # ProcessGroupXCCL doesn't support set_timeout yet.
     @unittest.skipIf(not HAS_GPU, "Inductor+gpu needs triton and recent GPU arch")
     @patch.object(torch._inductor.config, "fx_graph_cache", False)
     @patch.object(torch._inductor.config, "fx_graph_remote_cache", False)
@@ -1874,7 +1873,11 @@ class TestMultiProc(DynamoDistributedMultiProcTestCase):
             w = pg.allreduce(x)
             w.wait()
             torch.accelerator.synchronize(device)
-            dist.set_timeout(dist.constants.default_pg_nccl_timeout, pg)
+            dist.set_timeout(
+                dist.constants.default_pg_nccl_timeout
+                or dist.constants.default_pg_timeout,
+                pg,
+            )
 
             # Number of compiles same on all nodes
             res = [None] * self.world_size
@@ -1882,7 +1885,6 @@ class TestMultiProc(DynamoDistributedMultiProcTestCase):
             for r in res[1:]:
                 self.assertEqual(res[0], r)
 
-    @skipIfXpu  # ProcessGroupXCCL doesn't support set_timeout yet.
     @unittest.skipIf(not HAS_GPU, "Inductor+gpu needs triton and recent GPU arch")
     @patch.object(torch._inductor.config, "fx_graph_cache", True)
     @patch.object(torch._inductor.config, "fx_graph_remote_cache", False)
