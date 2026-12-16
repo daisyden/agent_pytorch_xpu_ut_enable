@@ -174,8 +174,7 @@ class AbstractCUDAGraphsTest(C10dBackendTest):
         )
         self.assertEqual(output, expected)
 
-    # oneCCL cannot record these collectives in a SYCL graph.
-    @xfailIf(TEST_XPU)  # https://github.com/intel/torch-xpu-ops/issues/3570
+    @xfailIf(TEST_XPU)  # https://github.com/intel/torch-xpu-ops/issues/XXXX_XCCLGRAPHCOLL
     def test_collectives(self):
         self._init_pg()
         warmup = torch.ones(1, device=self.device)
@@ -207,6 +206,7 @@ class AbstractCUDAGraphsTest(C10dBackendTest):
 
     def test_barrier(self):
         if not self.supports_cuda_graph_barrier:
+            # https://github.com/intel/torch-xpu-ops/issues/XXXX_XCCLGRAPHBAR
             self.skipTest(f"{self.backend_name} barrier does not support CUDA graphs")
         self._init_pg()
         dist.all_reduce(torch.ones(1, device=self.device))
@@ -244,7 +244,7 @@ class AbstractCUDAGraphsTest(C10dBackendTest):
         ranks = torch.arange(self.world_size, device=self.device)
         self.assertEqual(a2a_out, ranks.repeat_interleave(4).float())
 
-    @xfailIf(TEST_XPU)  # https://github.com/intel/torch-xpu-ops/issues/3570
+    @xfailIf(TEST_XPU)  # https://github.com/intel/torch-xpu-ops/issues/XXXX_XCCLGRAPHCOLL
     def test_complex_collectives(self):
         self._init_pg()
         dist.all_reduce(torch.ones(1, device=self.device))
