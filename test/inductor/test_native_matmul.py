@@ -727,7 +727,7 @@ class TestNativeMatmulRowReductionScheduling(TestCase):
 
 
 instantiate_device_type_tests(
-    TestNativeMatmulRowReductionScheduling, globals(), only_for=GPU_TYPE
+    TestNativeMatmulRowReductionScheduling, globals(), only_for=GPU_TYPE, allow_xpu=True
 )
 
 
@@ -750,7 +750,7 @@ class TestNativeMatmulRowReductionHeuristic(TestCase):
 
 
 instantiate_device_type_tests(
-    TestNativeMatmulRowReductionHeuristic, globals(), only_for=GPU_TYPE
+    TestNativeMatmulRowReductionHeuristic, globals(), only_for=GPU_TYPE, allow_xpu=True
 )
 
 
