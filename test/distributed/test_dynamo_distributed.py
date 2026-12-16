@@ -53,7 +53,6 @@ from torch.testing._internal.common_distributed import (
 )
 from torch.testing._internal.common_utils import (
     skipIfTorchInductor,
-    skipIfXpu,
     TEST_MULTIACCELERATOR,
     TEST_XPU,
 )
@@ -1177,9 +1176,6 @@ class TestMultiProc(DynamoDistributedMultiProcTestCase):
 
     @skip_if_lt_x_gpu(2)
     @requires_gpu_and_triton
-    @skipIfXpu(
-        msg="Inductor cudagraph trees are not supported on XPU, https://github.com/intel/torch-xpu-ops/issues/5338"
-    )
     def test_ddp_optimizer_cudagraph(self):
         class Net(nn.Module):
             def __init__(self):
