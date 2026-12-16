@@ -178,6 +178,7 @@ test_failures = {
         ("cpu",)
     ),
     # XPU always convert conv1d to conv2d and can not match the expected codegen result.
+    # https://github.com/intel/torch-xpu-ops/issues/XXXX_CONV1D_DEPTHWISE_NO_TRITON
     "test_conv1d_depthwise_dynamic_shapes": TestFailure(("xpu",), is_skip=True),
     "test_arange1_dynamic_shapes": TestFailure(("cpu",)),
     "test_arange2_dynamic_shapes": TestFailure(("cpu",)),
@@ -261,6 +262,7 @@ test_failures = {
     "test_adaptive_max_pool2d2_dynamic_shapes": TestFailure(("cpu", "cuda", "xpu")),
     # Unsupported XPU configurations still fall back to ATen eager, so no
     # Triton kernel is generated.
+    # https://github.com/intel/torch-xpu-ops/issues/XXXX_MAXPOOL2D_BWD_XPU_ATEN_FALLBACK
     "test_max_pool2d_with_indices_backward2_dynamic_shapes": TestFailure(("xpu",)),
     "test_max_pool2d_with_indices_backward4_dynamic_shapes": TestFailure(("xpu",)),
     "test_max_pool2d_with_indices_backward5_dynamic_shapes": TestFailure(("xpu",)),

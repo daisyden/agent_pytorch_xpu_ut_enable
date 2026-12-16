@@ -5426,7 +5426,6 @@ for dtype in (torch.int32, torch.int64):
                     self.assertNotIn(bmm_fallback_call, code_str)
 
     @skip_if_cpu
-    @skipIfXpu(msg="CUDA codegen check")
     @skip_if_not_triton
     def test_bmm_dot_shape_decompose_threshold(self):
         def fn(a, b):
@@ -5459,7 +5458,6 @@ for dtype in (torch.int32, torch.int64):
                     self.assertNotIn(bmm_fallback_call, code_str)
 
     @skip_if_cpu
-    @skipIfXpu(msg="CUDA codegen check")
     @skip_if_not_triton
     def test_bmm_dot_shape_dynamic_k_range_spans_decompose_threshold(self):
         def fn(a, b):
@@ -5487,7 +5485,7 @@ for dtype in (torch.int32, torch.int64):
         self.assertNotIn(bmm_fallback_call, code_str)
 
     @skip_if_cpu
-    @skipIfXpu(msg="CUDA integer bmm error preservation")
+    @skipIfXpu(msg="https://github.com/intel/torch-xpu-ops/issues/2253")
     @skip_if_cpp_wrapper("cpp wrapper reports AOTI API call failures")
     @skip_if_not_triton
     def test_bmm_dot_shape_int_preserves_eager_error(self):
@@ -8501,10 +8499,13 @@ for dtype in (torch.int32, torch.int64):
             (weight, indices),
         )
 
-    @skip_if_device(lambda device: device != "cuda", "requires cuda")
+    @skip_if_device(lambda device: device not in ("cuda", "xpu"), "requires cuda")
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_EMBEDDING_RENORM_NEG_INDICES"
+    )
     @config.patch(implicit_fallbacks=True)
     def test_no_grad_embedding_renorm_negative_indices(self):
-        if self.device != "cuda":
+        if self.device not in ("cuda", "xpu"):
             raise unittest.SkipTest("requires cuda")
 
         def fn(weight, indices):
@@ -15223,13 +15224,16 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
             )
 
     @skip_if_device(
-        lambda device: device != "cuda" and not is_mps_backend(device),
+        lambda device: device not in ("cuda", "xpu") and not is_mps_backend(device),
         "Only valid for CUDA!",
     )
     @xfail_if_mps  # Only works for Triton on CUDA
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_RAND_CODEGEN_CUDA_ONLY"
+    )
     @config.patch(use_rand4x=True)
     def test_randn_uses_randn4x(self):
-        if self.device != "cuda":
+        if self.device not in ("cuda", "xpu"):
             raise unittest.SkipTest("Only valid for CUDA!")
 
         @torch.compile
@@ -15243,13 +15247,13 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
         self.assertEqual(code.count("tl.randn"), 0)
 
     @skip_if_device(
-        lambda device: device != "cuda" and not is_mps_backend(device),
+        lambda device: device not in ("cuda", "xpu") and not is_mps_backend(device),
         "Only valid for CUDA!",
     )
     @xfail_if_mps  # Only works for Triton on CUDA
     @config.patch(use_rand4x=True)
     def test_rand4x_falls_back_in_reduction(self):
-        if self.device != "cuda":
+        if self.device not in ("cuda", "xpu"):
             raise unittest.SkipTest("Only valid for CUDA!")
 
         @torch.compile
@@ -15262,13 +15266,16 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
         self.assertEqual(code.count("tl.rand("), 1)
 
     @skip_if_device(
-        lambda device: device != "cuda" and not is_mps_backend(device),
+        lambda device: device not in ("cuda", "xpu") and not is_mps_backend(device),
         "Only valid for CUDA!",
     )
     @xfail_if_mps  # Only works for Triton on CUDA
+    @skipIfXpu(
+        msg="https://github.com/intel/torch-xpu-ops/issues/XXXX_INDUCTOR_RAND_CODEGEN_CUDA_ONLY"
+    )
     @config.patch(align_random_eager=True, use_rand4x=True)
     def test_align_random_eager_skips_rand4x(self):
-        if self.device != "cuda":
+        if self.device not in ("cuda", "xpu"):
             raise unittest.SkipTest("Only valid for CUDA!")
 
         @torch.compile
@@ -15283,13 +15290,13 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
         self.assertEqual(code.count("tl.rand("), 0)
 
     @skip_if_device(
-        lambda device: device != "cuda" and not is_mps_backend(device),
+        lambda device: device not in ("cuda", "xpu") and not is_mps_backend(device),
         "Only valid for CUDA!",
     )
     @xfail_if_mps  # Only works for Triton on CUDA
     @config.patch(align_random_eager=True)
     def test_align_random_eager_randn(self):
-        if self.device != "cuda":
+        if self.device not in ("cuda", "xpu"):
             raise unittest.SkipTest("Only valid for CUDA!")
 
         @torch.compile
@@ -16772,6 +16779,7 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
                 self.assertEqual(have_block_ptr, use_block_ptr)
 
     @requires_gpu()
+    # XPU has no fused mem-efficient SDPA kernel: https://github.com/intel/torch-xpu-ops/issues/6282
     @unittest.skipIf(
         not PLATFORM_SUPPORTS_MEM_EFF_ATTENTION,
         "Does not support mem_eff_attention",
@@ -16817,6 +16825,7 @@ def forward(self, arg0_1: "Sym(s77)", arg1_1: "Sym(s27)", arg2_1: "Sym(s53)", ar
         )
 
     @requires_gpu()
+    # XPU has no fused mem-efficient SDPA kernel: https://github.com/intel/torch-xpu-ops/issues/6282
     @unittest.skipIf(
         not PLATFORM_SUPPORTS_MEM_EFF_ATTENTION,
         "Does not support mem_eff_attention",
