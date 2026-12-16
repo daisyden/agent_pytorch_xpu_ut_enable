@@ -3928,8 +3928,8 @@ class TestPointwiseLossRegistration(TestCase):
 
 
 instantiate_device_type_tests(DTensorBoolReductionTest, globals(), allow_xpu=True)
-instantiate_device_type_tests(DTensorBoolReduction2DMeshTest, globals())
-instantiate_device_type_tests(DTensorLogsumexpTest, globals())
+instantiate_device_type_tests(DTensorBoolReduction2DMeshTest, globals(), allow_xpu=True)
+instantiate_device_type_tests(DTensorLogsumexpTest, globals(), allow_xpu=True)
 instantiate_parametrized_tests(DistMathOpsTest)
 DistMathOpsTestWithLocalTensor = create_local_tensor_test_class(
     DistMathOpsTest, base_class=LocalDTensorContinuousTestBase
