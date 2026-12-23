@@ -2835,13 +2835,12 @@ cos: aten.cos.default -> PREFER_RECOMPUTE""",
 instantiate_parametrized_tests(ActivationCheckpointingViaTagsGenericTests)
 
 
-@unittest.skipIf(not torch.accelerator.is_available(), "requires an accelerator")
 class ActivationCheckpointingViaTagsAcceleratorTests(
     ActivationCheckpointingViaTagsTestBase
 ):
     hw_classification = HardwareClassification.ACCELERATOR
 
-    def test_region_activation_memory_budget_reduces_act_mem(self):
+    def test_region_activation_memory_budget_reduces_act_mem(self, device):
         N, NUM_LAYERS = 1000, 4
 
         class Model(torch.nn.Module):
@@ -2877,17 +2876,17 @@ class ActivationCheckpointingViaTagsAcceleratorTests(
             out.backward()
             return act_mem
 
-        x = torch.randn(N, N, device=device_type)
+        x = torch.randn(N, N, device=device)
 
         torch._dynamo.reset()
-        compiled = torch.compile(Model().to(device_type), backend="aot_eager")
+        compiled = torch.compile(Model().to(device), backend="aot_eager")
         self.assertGreater(get_act_mem(lambda: compiled(x)), 0)
 
         torch._dynamo.reset()
-        compiled = torch.compile(Model(budget=0.0).to(device_type), backend="aot_eager")
+        compiled = torch.compile(Model(budget=0.0).to(device), backend="aot_eager")
         self.assertEqual(get_act_mem(lambda: compiled(x)), 0)
 
-    def test_region_activation_memory_budget_per_region(self):
+    def test_region_activation_memory_budget_per_region(self, device):
         """Different graphs (separated by a graph break) can have different
         memory budgets."""
         N, NUM_LAYERS = 1000, 2
@@ -2930,24 +2929,22 @@ class ActivationCheckpointingViaTagsAcceleratorTests(
             out.backward()
             return act_mem
 
-        x = torch.randn(N, N, device=device_type)
+        x = torch.randn(N, N, device=device)
 
         torch._dynamo.reset()
-        both_save = torch.compile(Model(1.0, 1.0).to(device_type), backend="aot_eager")
+        both_save = torch.compile(Model(1.0, 1.0).to(device), backend="aot_eager")
         mem_both_save = get_act_mem(lambda: both_save(x))
 
         torch._dynamo.reset()
-        a_recomp = torch.compile(Model(0.0, 1.0).to(device_type), backend="aot_eager")
+        a_recomp = torch.compile(Model(0.0, 1.0).to(device), backend="aot_eager")
         mem_a_recomp = get_act_mem(lambda: a_recomp(x))
 
         torch._dynamo.reset()
-        b_recomp = torch.compile(Model(1.0, 0.0).to(device_type), backend="aot_eager")
+        b_recomp = torch.compile(Model(1.0, 0.0).to(device), backend="aot_eager")
         mem_b_recomp = get_act_mem(lambda: b_recomp(x))
 
         torch._dynamo.reset()
-        both_recomp = torch.compile(
-            Model(0.0, 0.0).to(device_type), backend="aot_eager"
-        )
+        both_recomp = torch.compile(Model(0.0, 0.0).to(device), backend="aot_eager")
         mem_both_recomp = get_act_mem(lambda: both_recomp(x))
 
         # Both save > either one recomputing > both recomputing
@@ -2957,7 +2954,7 @@ class ActivationCheckpointingViaTagsAcceleratorTests(
         self.assertGreater(mem_b_recomp, mem_both_recomp)
 
     @torch._dynamo.config.patch(inline_single_use_invoke_subgraph=False)
-    def test_region_activation_memory_budget_covers_invoke_subgraph(self):
+    def test_region_activation_memory_budget_covers_invoke_subgraph(self, device):
         """A budget covering a forward that contains an invoke_subgraph
         (nested_compile_region) applies inside the HOP body too: the budget
         propagates into the body so the whole forward is consistently covered."""
@@ -2968,7 +2965,7 @@ class ActivationCheckpointingViaTagsAcceleratorTests(
         def build(budget):
             linears = torch.nn.ModuleList(
                 [torch.nn.Linear(N, N) for _ in range(NUM_LAYERS)]
-            ).to(device_type)
+            ).to(device)
 
             @nested_compile_region
             def region(x):
@@ -2998,7 +2995,7 @@ class ActivationCheckpointingViaTagsAcceleratorTests(
             out.backward()
             return act_mem
 
-        x = torch.randn(N, N, device=device_type)
+        x = torch.randn(N, N, device=device)
 
         torch._dynamo.reset()
         baseline = torch.compile(build(None), backend="aot_eager", fullgraph=True)
@@ -3009,7 +3006,12 @@ class ActivationCheckpointingViaTagsAcceleratorTests(
         self.assertEqual(get_act_mem(lambda: recompute(x)), 0)
 
 
-instantiate_parametrized_tests(ActivationCheckpointingViaTagsAcceleratorTests)
+instantiate_device_type_tests(
+    ActivationCheckpointingViaTagsAcceleratorTests,
+    globals(),
+    except_for="cpu",
+    allow_xpu=True,
+)
 
 
 @unittest.skipIf(not TEST_CUDA, "requires CUDA")
@@ -3808,11 +3810,10 @@ def forward(self, arg0_1, arg1_1, arg2_1):
             self._compile_and_capture(TwoBackwards(), True, (x,))
 
 
-@unittest.skipIf(not torch.accelerator.is_available(), "requires an accelerator")
 class RematerializeACNodesPassAcceleratorTests(RematerializeACNodesPassTestBase):
     hw_classification = HardwareClassification.ACCELERATOR
 
-    def test_ac_rematerialize_with_sdpa_dropout_zero(self):
+    def test_ac_rematerialize_with_sdpa_dropout_zero(self, device):
         from torch.nn.attention import sdpa_kernel, SDPBackend
 
         cases = []
@@ -3845,13 +3846,13 @@ class RematerializeACNodesPassAcceleratorTests(RematerializeACNodesPassTestBase)
             with self.subTest(backend=backend, dtype=dtype):
                 torch._dynamo.reset()
                 q = torch.randn(
-                    2, 4, 128, 64, device=device_type, dtype=dtype, requires_grad=True
+                    2, 4, 128, 64, device=device, dtype=dtype, requires_grad=True
                 )
                 k = torch.randn(
-                    2, 4, 128, 64, device=device_type, dtype=dtype, requires_grad=True
+                    2, 4, 128, 64, device=device, dtype=dtype, requires_grad=True
                 )
                 v = torch.randn(
-                    2, 4, 128, 64, device=device_type, dtype=dtype, requires_grad=True
+                    2, 4, 128, 64, device=device, dtype=dtype, requires_grad=True
                 )
 
                 def fwd_bwd_with_sdpa(q, k, v):
@@ -3892,6 +3893,12 @@ class RematerializeACNodesPassAcceleratorTests(RematerializeACNodesPassTestBase)
 
 instantiate_device_type_tests(
     ActivationCheckpointingViaTagsTests, globals(), except_for="cpu", allow_xpu=True
+)
+instantiate_device_type_tests(
+    RematerializeACNodesPassAcceleratorTests,
+    globals(),
+    except_for="cpu",
+    allow_xpu=True,
 )
 
 
