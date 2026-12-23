@@ -1935,7 +1935,7 @@ class TestStorageManifestDevice(TestCase):
 
 
 instantiate_device_type_tests(
-    TestStorageManifestDevice, globals(), only_for=("cuda", "xpu"), allow_xpu=True
+    TestStorageManifestDevice, globals(), except_for=("cpu", "mps"), allow_xpu=True
 )
 
 
