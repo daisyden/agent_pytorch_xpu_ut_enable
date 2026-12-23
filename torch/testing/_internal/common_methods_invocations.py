@@ -22501,6 +22501,16 @@ DecorateInfo(unittest.skip("Skipped!"), 'TestDecomp', 'test_quick'),
             # large reference inputs amplifies it. Both backends are ~1e-2 from float64.
             DecorateInfo(toleranceOverride({torch.float32: tol(atol=1e-2, rtol=1e-3)}), "TestCommon",
                          "test_compare_cpu", device_type="cuda", active_if=IS_WINDOWS and TEST_WITH_ROCM),
+            # https://github.com/intel/torch-xpu-ops/issues/6705
+            # test_fn_grad_nn_functional_grid_sample: batched gradcheck under inductor fails on
+            # XPU with "Cannot access data pointer of Tensor that doesn't have storage".
+            DecorateInfo(unittest.expectedFailure, "TestBwdGradients", "test_fn_grad",
+                         device_type="xpu", dtypes=(torch.float64,), active_if=TEST_WITH_TORCHINDUCTOR),
+            # test_fn_gradgrad_nn_functional_grid_sample: fails under inductor on XPU and can
+            # segfault the process, so it is skipped rather than xfailed.
+            DecorateInfo(unittest.skip("https://github.com/intel/torch-xpu-ops/issues/6706 - crashes"),
+                         "TestBwdGradients", "test_fn_gradgrad",
+                         device_type="xpu", dtypes=(torch.float64,), active_if=TEST_WITH_TORCHINDUCTOR),
        )),
     # TODO: delete this OpInfo once we add meta support for grid_sampler_3d
     OpInfo(
