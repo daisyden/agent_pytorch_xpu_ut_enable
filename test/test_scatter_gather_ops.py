@@ -18,7 +18,6 @@ from torch.testing._internal.common_device_type import (
     instantiate_device_type_tests,
     largeTensorTest,
     onlyAccelerator,
-    onlyOn,
     dtypes,
     dtypesIfCUDA,
     dtypesIfXPU,
@@ -949,7 +948,7 @@ class TestScatterGatherDevice(TestCase):
                 res = inp.clone().scatter_add_(d, idx, src)
             self.assertEqual(res, ref)
 
-    @onlyOn(["cuda", "xpu"])
+    @onlyAccelerator
     @dtypes(torch.bfloat16, torch.float32)
     @parametrize("row_elems", [1536, 3072, 8192, 16400])
     def test_gather_many_wide_rows(self, device, dtype, row_elems):
@@ -966,7 +965,7 @@ class TestScatterGatherDevice(TestCase):
         ref3 = torch.gather(src3.cpu(), 0, idx3.cpu().expand(rows, 2, row_elems))
         self.assertEqual(torch.gather(src3, 0, idx3.expand(rows, 2, row_elems)), ref3, atol=0, rtol=0)
 
-    @onlyOn(["cuda", "xpu"])
+    @onlyAccelerator
     @dtypes(torch.bfloat16, torch.float32)
     @parametrize("row_elems", [128, 1536, 8192])
     @parametrize("index_step", [2, 3])
@@ -983,7 +982,7 @@ class TestScatterGatherDevice(TestCase):
             idx = idx_full[::index_step, None].expand(rows, row_elems)
             self.assertEqual(torch.gather(src, 0, idx), ref, atol=0, rtol=0)
 
-    @onlyOn(["cuda", "xpu"])
+    @onlyAccelerator
     @dtypes(torch.bool, torch.bfloat16, torch.float32)
     def test_gather_copies_bits(self, device, dtype):
         # Every gather path copies elements bit for bit: NaN payloads, signed
@@ -1011,7 +1010,7 @@ class TestScatterGatherDevice(TestCase):
         check(make(24, 2400), 1, torch.randint(2400, (24, 1200), device=device))
         check(make(64, 300, 40), 1, torch.randint(300, (64, 100, 1), device=device), (64, 100, 40))
 
-    @onlyOn(["cuda", "xpu"])
+    @onlyAccelerator
     def test_gather_row_sized_launch_edges(self, device):
         # Row counts one below, at and one above the gfx1250 row-sized launch
         # thresholds (4 rows and 6144 16-byte vectors per multiprocessor), and
