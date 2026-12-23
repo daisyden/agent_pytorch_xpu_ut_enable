@@ -25433,10 +25433,10 @@ if RUN_GPU:
             self.assertEqual(result, fn(y, x), atol=1e-4, rtol=1e-4)
             self.assertIn("reduction_hint=ReductionHint.OUTER", " ".join(code))
 
-        @unittest.skipIf(
-            GPU_TYPE != "cuda" or torch.version.hip is not None,
-            "the small-k topk decomposition is CUDA-only",
-        )
+        @unittest.skipIf(GPU_TYPE not in ("cuda", "xpu"), "needs CUDA or XPU")
+        @skipIfRocm(msg="the small-k topk decomposition is not measured on ROCm")
+        # https://github.com/intel/torch-xpu-ops/issues/6848
+        @(unittest.expectedFailure if GPU_TYPE == "xpu" else lambda fn: fn)
         def test_topk_small_k(self):
             def reference(x, k, dim):
                 # Stable descending order; as in ATen, NaN ranks highest and
