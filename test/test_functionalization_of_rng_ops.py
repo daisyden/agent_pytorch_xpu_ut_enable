@@ -386,7 +386,7 @@ class TestFunctionalizationRngOpsAccelerator(TestCase):
 instantiate_device_type_tests(
     TestFunctionalizationRngOpsAccelerator,
     globals(),
-    only_for=("cuda", "xpu"),
+    except_for=("cpu", "mps"),
     allow_xpu=True,
 )
 
