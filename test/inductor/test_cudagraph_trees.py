@@ -804,11 +804,13 @@ if HAS_CUDA_AND_TRITON or HAS_XPU_AND_TRITON:
                 torch.tanh(x * w_ref).sum().backward()
             self.assertEqual(w.grad, w_ref.grad)
 
-        @onlyCUDA
-        def test_registered_cuda_backend_smoke(self):
+        def test_registered_cuda_backend_smoke(self, device):
             from torch._inductor import graph_tree_backend as backend
 
-            class RecordingGraphInterface(backend.CUDAGraphTreeGraphInterface):
+            device_type = torch.device(device).type
+            graph_base, allocator_base = backend._builtin_backends[device_type]
+
+            class RecordingGraphInterface(graph_base):
                 def __init__(self):
                     self.capture_modes = []
 
@@ -823,7 +825,7 @@ if HAS_CUDA_AND_TRITON or HAS_XPU_AND_TRITON:
                     ):
                         yield
 
-            class RecordingAllocatorInterface(backend.CUDAGraphTreeAllocatorInterface):
+            class RecordingAllocatorInterface(allocator_base):
                 def __init__(self):
                     self.checkpoint_count = 0
 
@@ -835,7 +837,7 @@ if HAS_CUDA_AND_TRITON or HAS_XPU_AND_TRITON:
                 graph_interface = RecordingGraphInterface()
                 allocator_interface = RecordingAllocatorInterface()
                 backend.register_graph_tree_backend(
-                    "cuda",
+                    device_type,
                     graph_interface,
                     allocator_interface,
                 )
@@ -848,7 +850,7 @@ if HAS_CUDA_AND_TRITON or HAS_XPU_AND_TRITON:
                         inputs.clear()
                         return [torch.sin(x)]
 
-                    x = torch.randn(16, device="cuda")
+                    x = torch.randn(16, device=device)
                     run = self.cudagraphify_impl(fn, [x], ())
 
                     for _ in range(3):
