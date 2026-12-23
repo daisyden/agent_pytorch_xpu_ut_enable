@@ -22816,7 +22816,7 @@ class _ScalarAddSubPrecisionTestBase(TorchTestCase):
                 check()
 
 
-if RUN_CPU or (RUN_GPU and GPU_TYPE == "cuda") or HAS_MPS:
+if RUN_CPU or RUN_GPU or HAS_MPS:
 
     class ScalarAddSubPrecisionTest(_ScalarAddSubPrecisionTestBase):
         hw_classification = HardwareClassification.ACCELERATOR
@@ -22919,23 +22919,19 @@ if RUN_CPU or (RUN_GPU and GPU_TYPE == "cuda") or HAS_MPS:
 
             self._check_precision_configs(device, check)
 
-    _scalar_add_sub_devices = (
-        (("cpu",) if RUN_CPU else ())
-        + ((GPU_TYPE,) if RUN_GPU and GPU_TYPE == "cuda" else ())
-        + (("mps",) if HAS_MPS else ())
-    )
     instantiate_device_type_tests(
         ScalarAddSubPrecisionTest,
         globals(),
-        only_for=_scalar_add_sub_devices,
+        except_for=() if RUN_CPU else ("cpu",),
         allow_mps=True,
+        allow_xpu=True,
     )
 
 
-if RUN_GPU and GPU_TYPE == "cuda":
+if RUN_GPU:
 
     class CudaScalarAddSubPrecisionTest(_ScalarAddSubPrecisionTestBase):
-        hw_classification = HardwareClassification.CUDA
+        hw_classification = HardwareClassification.ACCELERATOR
 
         @dtypes(torch.bfloat16, torch.float16)
         def test_add_alpha(self, device, dtype):
@@ -22983,7 +22979,10 @@ if RUN_GPU and GPU_TYPE == "cuda":
             self._check_precision_configs(device, check)
 
     instantiate_device_type_tests(
-        CudaScalarAddSubPrecisionTest, globals(), only_for="cuda"
+        CudaScalarAddSubPrecisionTest,
+        globals(),
+        except_for=("cpu", "mps"),
+        allow_xpu=True,
     )
 
 
